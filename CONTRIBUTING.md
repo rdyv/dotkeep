@@ -26,7 +26,8 @@ src/dotkeep/
   sync.py        the sync, update, restore and fix flows
   health.py      what needs attention, for status and fix
   doctor.py      dotkeep doctor: every check in one list
-  plugins.py     find, resolve and run plugins, and render what they print
+  plugins.py     find, check and run plugins, save lists, and render what plugins print
+  guard.py       what a plugin may change in the repo, and undoing what it may not
   auto.py        launchd and systemd schedule
   shell.py       subprocess helpers, paths, and Failure
   ui.py          terminal output, built with Rich
@@ -57,9 +58,9 @@ public-repo guard against a public GitHub repo, so it needs the network.
 ## Adding a built-in plugin
 
 1. Add `src/dotkeep/builtin/<name>.sh` with a `summary` header, and `requires`, `any` and
-   `setting` headers where they apply. Define `capture`, and `restore` when the list can be
-   installed again. Follow the rules in
-   [docs/plugins.md](docs/plugins.md#rules-for-a-good-plugin).
+   `setting` headers where they apply. Prefer a list plugin, with `list` and `install`. Use
+   `capture` and `restore` only for what a list cannot hold. See
+   [docs/plugins.md](docs/plugins.md#what-dotkeep-checks) for what dotkeep checks.
 2. Test it on your machine:
 
    ```bash

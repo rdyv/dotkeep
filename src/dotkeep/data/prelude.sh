@@ -1,10 +1,10 @@
-# Helpers for dotkeep plugins. Each helper prints one line that starts with \036, which dotkeep
-# renders. Anything else a plugin prints is shown as it is.
+# Helpers for dotkeep plugins. Each helper prints one line to stderr that starts with \036, which
+# dotkeep renders. Stderr keeps them out of what list() prints.
 set -euo pipefail
 
-step() { printf '\036step\t%s\n' "$1"; }
-show() { printf '\036show\t%s\t%s\t%s\n' "$1" "$2" "${3-}"; }
-note() { printf '\036note\t%s\n' "$1"; }
+step() { printf '\036step\t%s\n' "$1" >&2; }
+show() { printf '\036show\t%s\t%s\t%s\n' "$1" "$2" "${3-}" >&2; }
+note() { printf '\036note\t%s\n' "$1" >&2; }
 
 entries() {
     if [[ -f "$SRC/$1" ]]; then

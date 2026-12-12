@@ -1,8 +1,10 @@
-"""Plugins: small bash files that capture what chezmoi re-add cannot, and restore it.
+"""Plugins: small bash files that record what chezmoi re-add cannot, and restore it.
 
-A plugin defines capture(), which sync runs, and can define restore(), which restore runs.
-Built-in plugins ship in dotkeep/builtin. Your own live in ~/.dotkeep/plugins, and one with the
-same name as a built-in replaces it. The config lists which plugins sync runs, in order.
+A plugin has one of two shapes. A list plugin defines list(), which prints what is installed,
+and can define install(). dotkeep saves the list and passes install() what the list has and the
+machine lacks. Any other plugin defines capture(), which writes its own files, and can define
+restore(). Built-in plugins ship in dotkeep/builtin. Your own live in ~/.dotkeep/plugins, and
+one with the same name as a built-in replaces it. The config lists which plugins sync runs.
 """
 
 from __future__ import annotations
@@ -10,9 +12,12 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import signal
 import subprocess
+import tempfile
+import threading
 from collections.abc import Generator
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, suppress
 from dataclasses import dataclass
 from importlib.resources import as_file, files
 from importlib.resources.abc import Traversable
@@ -21,14 +26,18 @@ from pathlib import Path
 from rich.markup import escape
 from rich.status import Status
 
-from dotkeep import ui
+from dotkeep import guard, ui
 from dotkeep.config import Config
 from dotkeep.repo import Repo
+from dotkeep.shell import run as run_command
 
 MARK = "\x1e"
 NAME = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 BUILTIN = files("dotkeep") / "builtin"
-ACTION = re.compile(r"^(capture|restore)\s*\(\)", re.MULTILINE)
+ACTION = re.compile(r"^(list|install|capture|restore)\s*\(\)", re.MULTILINE)
+# A capture or list that takes longer is stuck, most often on a prompt nobody can answer.
+TIMEOUT = 300
+CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 
 
 @dataclass(frozen=True)
@@ -50,6 +59,36 @@ class Plugin:
         if self.any and not any(shutil.which(tool) for tool in self.any):
             missing.append("one of " + " or ".join(self.any))
         return missing
+
+    @property
+    def lists(self) -> bool:
+        return "list" in self.actions
+
+    @property
+    def can_restore(self) -> bool:
+        return ("install" if self.lists else "restore") in self.actions
+
+    @property
+    def shape_problem(self) -> str:
+        actions = self.actions
+        if self.lists and actions & {"capture", "restore"}:
+            return "mixes list() with capture() or restore(). Keep one pair."
+        if "install" in actions and not self.lists:
+            return "defines install() without list()"
+        if "restore" in actions and "capture" not in actions:
+            return "defines restore() without capture()"
+        if not actions & {"list", "capture"}:
+            return "defines neither list() nor capture()"
+        return ""
+
+
+def check(plugin: Plugin) -> str:
+    """What stops the plugin from running: a bash syntax error or a wrong set of functions."""
+    with as_file(plugin.source) as script:
+        syntax = run_command("bash", "-n", script)
+    if syntax.returncode != 0:
+        return syntax.stderr.strip().splitlines()[0]
+    return plugin.shape_problem
 
 
 def parse(name: str, source: Traversable, builtin: bool) -> Plugin:
@@ -122,40 +161,190 @@ def run(
     skip_encrypted: bool,
     lists: str | None = None,
 ) -> int:
-    """Runs one action of a plugin. A capture shows a spinner. A restore keeps the terminal,
-    because installers can ask for a password. lists is the folder to read, this machine's by
-    default."""
+    """Runs a plugin's capture or restore. lists is the folder to read, this machine's by
+    default. A capture shows a spinner, cannot read the terminal and stops after TIMEOUT. A
+    restore keeps the terminal, because installers can ask for a password."""
     if missing := plugin.missing:
         ui.console.print(f"[dim]○ {plugin.name}: skipped, needs {', '.join(missing)}[/]")
         return 0
-    if action not in plugin.actions:
-        ui.fail(f"{plugin.name} has no {action}() function. See: dotkeep plugin show {plugin.name}")
+    if problem := check(plugin):
+        ui.fail(f"{plugin.name} {problem}. See: dotkeep plugin show {plugin.name}")
+        return 1
+    if action == "restore" and not plugin.can_restore:
+        ui.fail(f"{plugin.name} cannot restore. See: dotkeep plugin show {plugin.name}")
         return 1
     lists = lists or repo.lists
     (repo.src / lists).mkdir(parents=True, exist_ok=True)
-    variables = {
+    env = {
         "SRC": str(repo.src),
         "LISTS": lists,
         "OS": repo.os,
         "HOST": repo.host,
         "SKIP_ENCRYPTED": "true" if skip_encrypted else "false",
     } | config.plugin_env(plugin.name)
+    if action == "restore":
+        return _install(plugin, env, lists, repo) if plugin.lists else _call(plugin, "restore", env)
+
+    declared = {setting for setting, _ in plugin.settings}
+    for key in config.settings.get(plugin.name, {}):
+        if key not in declared:
+            ui.note(f"[plugins.{plugin.name}] {key} is not a setting of {plugin.name}")
+    before = guard.snapshot(repo.src)
+    with tempfile.TemporaryDirectory() as tmp:
+        items = Path(tmp) / "items"
+        if plugin.lists:
+            ui.step(plugin.summary or plugin.name)
+            code = _call(plugin, "list", env, out=items)
+        else:
+            code = _call(plugin, "capture", env)
+        if not _guarded(config, repo, plugin, before):
+            return 1
+        if code == 0 and plugin.lists:
+            code = _save(plugin, items.read_bytes(), repo.src / lists, lists)
+    return code
+
+
+def _guarded(config: Config, repo: Repo, plugin: Plugin, before: guard.Snapshot) -> bool:
+    paths = guard.changed(before, guard.snapshot(repo.src))
+    others = config.lists.format(host="*")
+    broken = guard.broken_rules(repo.src, paths, repo.lists, others, writes=not plugin.lists)
+    if not broken:
+        return True
+    ui.fail(f"{plugin.name} changed what a plugin may not change:")
+    for path, rule in broken:
+        ui.errors.print(f"  {escape(path)} [dim]({escape(rule)})[/]")
+    kept = guard.undo(repo.src, before, [path for path, _ in broken])
+    if kept:
+        ui.errors.print(f"Undid the rest. Check these by hand: {escape(', '.join(kept))}")
+    else:
+        ui.errors.print("Undid those changes.")
+    return False
+
+
+def _items(data: bytes) -> list[str]:
+    """What list() printed: one item per line, sorted, without blanks and repeats. Raises
+    ValueError for output that cannot be a list."""
+    try:
+        text = data.decode()
+    except UnicodeDecodeError:
+        raise ValueError("printed bytes that are not UTF-8 text") from None
+    items: set[str] = set()
+    for number, line in enumerate(text.splitlines(), 1):
+        item = line.strip()
+        if CONTROL.search(item):
+            raise ValueError(f"printed a control character on line {number}: {item!r}")
+        if item:
+            items.add(item)
+    return sorted(items)
+
+
+def _save(plugin: Plugin, data: bytes, folder: Path, lists: str) -> int:
+    """Writes what list() printed to <name>.txt. An empty list never replaces a full one: that
+    is far more often a broken tool than a machine where everything was uninstalled."""
+    path, shown = folder / f"{plugin.name}.txt", f"{lists}/{plugin.name}.txt"
+    try:
+        items = _items(data)
+    except ValueError as error:
+        ui.fail(f"{plugin.name}: list() {error}. Nothing was saved.")
+        return 1
+    saved = _items(path.read_bytes()) if path.exists() else []
+    if not items and saved:
+        ui.fail(
+            f"{plugin.name}: list() printed nothing, but {shown} has {len(saved)} items, "
+            "so it was kept. If you removed them all, delete the file."
+        )
+        return 1
+    text = "".join(f"{item}\n" for item in items)
+    if not path.exists() or path.read_text() != text:
+        path.write_text(text)
+    ui.show(len(items), shown)
+    return 0
+
+
+def _install(plugin: Plugin, env: dict[str, str], lists: str, repo: Repo) -> int:
+    """Passes install() the saved items that list() does not print, then runs list() again to
+    check that each one is there now."""
+    path = repo.src / lists / f"{plugin.name}.txt"
+    if not path.exists():
+        return 0
+    ui.step(f"Installing: {plugin.summary or plugin.name}")
+    try:
+        wanted = _items(path.read_bytes())
+        missing = [item for item in wanted if item not in _listed(plugin, env)]
+        if missing:
+            _call(plugin, "install", env, args=missing)
+        still = [item for item in missing if item not in _listed(plugin, env)]
+    except ValueError as error:
+        ui.fail(f"{plugin.name}: {error}")
+        return 1
+    ui.show(len(missing) - len(still), "installed")
+    if still:
+        ui.fail(f"{plugin.name}: still missing after install(): {', '.join(still)}")
+        return 1
+    return 0
+
+
+def _listed(plugin: Plugin, env: dict[str, str]) -> set[str]:
+    with tempfile.TemporaryDirectory() as tmp:
+        items = Path(tmp) / "items"
+        if _call(plugin, "list", env, out=items) != 0:
+            raise ValueError("list() failed")
+        return set(_items(items.read_bytes()))
+
+
+def _call(
+    plugin: Plugin,
+    function: str,
+    env: dict[str, str],
+    args: list[str] | None = None,
+    out: Path | None = None,
+) -> int:
+    """Runs one function of the plugin in its own bash, and renders what it prints. out takes
+    stdout instead, for list(). Only install() and restore() can use the terminal. The others
+    run in their own session, so a prompt fails at once instead of waiting forever, and they
+    are stopped after TIMEOUT."""
+    attended = function in ("install", "restore")
+    script = '. "$1"; . "$2"; out=$3; shift 3; if [[ $out ]]; then "$@" > "$out"; else "$@"; fi'
     with ExitStack() as stack:
-        prelude, script = stack.enter_context(_files(plugin.source))
+        prelude, source = stack.enter_context(_files(plugin.source))
         status = None
-        if action == "capture":
+        if not attended:
             status = stack.enter_context(ui.console.status(f"[dim]{escape(plugin.name)}[/]"))
         process = subprocess.Popen(
-            ["bash", "-c", '. "$1"; . "$2"; "$3"', plugin.name, str(prelude), str(script), action],
+            ["bash", "-c", script, plugin.name, prelude, source, str(out or ""), function]
+            + (args or []),
+            stdin=None if attended else subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
-            env=os.environ | variables,
+            env=os.environ | env,
+            start_new_session=not attended,
         )
-        assert process.stdout is not None
-        for line in process.stdout:
-            _render(line.rstrip("\n"), status)
-        return process.wait()
+        stopped = threading.Event()
+
+        def stop() -> None:
+            stopped.set()
+            with suppress(ProcessLookupError):
+                os.killpg(process.pid, signal.SIGKILL)
+
+        timer = threading.Timer(TIMEOUT, stop)
+        if not attended:
+            timer.start()
+        try:
+            assert process.stdout is not None
+            for line in process.stdout:
+                _render(line.rstrip("\n"), status)
+            code = process.wait()
+        finally:
+            timer.cancel()
+            if not attended and process.poll() is None:
+                stop()
+    if stopped.is_set():
+        ui.fail(
+            f"{plugin.name}: {function}() ran longer than {TIMEOUT // 60} minutes and was stopped"
+        )
+        return 1
+    return code
 
 
 @contextmanager

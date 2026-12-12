@@ -282,6 +282,8 @@ def plugin_list() -> None:
             mark = "[dim]·[/]"
         origin = "" if plugin.builtin else " [dim](yours)[/]"
         needs = f" [yellow](needs {', '.join(plugin.missing)})[/]" if plugin.missing else ""
+        if problem := plugins.check(plugin):
+            needs += f" [red]({escape(problem)})[/]"
         rows.append((name, f"{mark} {escape(plugin.summary)}{origin}{needs}"))
     ui.console.print(ui.grid(rows))
     ui.console.print(
@@ -323,7 +325,10 @@ def plugin_show(name: Annotated[str, typer.Argument()]) -> None:
     rows = [("summary", escape(plugin.summary))]
     rows.append(("source", "built in" if plugin.builtin else tilde(str(plugin.source))))
     rows.append(("enabled", "yes" if name in c.config.plugins else "no"))
-    rows.append(("restore", "yes" if "restore" in plugin.actions else "no"))
+    rows.append(("shape", "list() and install()" if plugin.lists else "capture() and restore()"))
+    rows.append(("restore", "yes" if plugin.can_restore else "no"))
+    if problem := plugins.check(plugin):
+        rows.append(("problem", f"[red]{escape(problem)}[/]"))
     if plugin.requires:
         rows.append(("requires", " ".join(plugin.requires)))
     if plugin.any:
@@ -349,12 +354,12 @@ def plugin_new(
     if name not in c.config.plugins:
         config.set_plugins(c.config, [*c.config.plugins, name])
     ui.ok(f"Created {tilde(path)} and enabled it")
-    ui.console.print(f"[dim]Write lists under $SRC/$LISTS, then: dotkeep plugin run {name}[/]")
+    ui.console.print(f"[dim]Fill in list() and install(), then: dotkeep plugin run {name}[/]")
 
 
 @plugin_app.command("run")
 def plugin_run(name: Annotated[str, typer.Argument()]) -> None:
-    """Run one plugin's capture on its own. Nothing is committed."""
+    """Run one plugin's list() or capture() on its own. Nothing is committed."""
     c = load()
     plugin = plugins.available(c.config).get(name)
     if plugin is None:

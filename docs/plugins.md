@@ -1,20 +1,101 @@
 # Writing a plugin
 
-A plugin is a bash file with up to two functions:
+A plugin is a bash file that records something `chezmoi re-add` cannot see, and puts it back on a
+new machine. It has one of two shapes:
 
-- `capture`, which `dotkeep sync` runs. It records something that `chezmoi re-add` cannot: a
-  package list, a folder of new files, a value buried in a big state file.
-- `restore`, optional, which `dotkeep restore` runs on a new machine. It installs what the list
-  records.
+- **A list plugin** defines `list()`, which prints what is installed, one item per line. It can
+  define `install()` too. dotkeep saves the list and, on `restore`, passes `install()` the items
+  the machine lacks. Use this shape for packages, extensions and tools.
+- **A capture plugin** defines `capture()`, which writes its own files, and can define
+  `restore()`. Use it for what a list cannot hold: a Brewfile, a folder of new files, a value
+  buried in a big state file.
+
+A plugin that mixes the two shapes does not run.
 
 ```bash
 dotkeep plugin new my-tool --summary "Plugins installed in my-tool"
 $EDITOR ~/.dotkeep/plugins/my-tool.sh
-dotkeep plugin run my-tool        # runs capture, commits nothing
-dotkeep restore my-tool           # runs restore, after asking
+dotkeep plugin run my-tool        # runs list() or capture(), commits nothing
+dotkeep restore my-tool           # runs install() or restore(), after asking
 ```
 
-`plugin new` writes the file from a template and adds it to `sync.plugins` in the config.
+`plugin new` writes a list plugin from a template and adds it to `sync.plugins` in the config.
+
+## A list plugin
+
+```bash
+# summary: Global npm packages
+# requires: npm
+
+list() {
+    npm ls -g --depth=0 --parseable | tail -n +2 | sed 's|.*/node_modules/||'
+}
+
+install() {
+    npm install -g "$@"
+}
+```
+
+On `sync`, dotkeep:
+
+1. runs `list()` and reads what it prints on stdout;
+2. drops blank lines and repeats, and sorts the rest;
+3. writes it to `$SRC/$LISTS/<name>.txt`, and shows the count.
+
+On `restore`, dotkeep:
+
+1. runs `list()`, and compares it with the saved list;
+2. calls `install()` once, with every saved item that `list()` does not print;
+3. runs `list()` again, and fails if an item is still missing.
+
+So `install()` only has to install what it is given. It never removes anything, and a second
+`restore` installs nothing.
+
+## A capture plugin
+
+```bash
+# summary: Brewfile from Homebrew
+# requires: brew
+
+capture() {
+    step "Refreshing Brewfile"
+    brew bundle dump --force --file="$SRC/$LISTS/Brewfile" >/dev/null
+    entries "$LISTS/Brewfile"
+}
+
+restore() {
+    [[ -f "$SRC/$LISTS/Brewfile" ]] || return 0
+    step "Installing what the Brewfile lists"
+    brew bundle install --file="$SRC/$LISTS/Brewfile"
+}
+```
+
+Write under `$SRC/$LISTS`, or add files with `chezmoi add` or the `watch` helper. End with
+`entries` or `show`, so each sync also shows what is backed up. Keep the output stable: sort
+lists, and leave out timestamps and ids, or every sync makes a commit.
+
+## What dotkeep checks
+
+A plugin runs unattended in the background, so dotkeep checks what it does. When a check fails,
+`sync` stops before the commit and says why.
+
+- **The shape.** `list()` or `capture()`, with `install()` only next to `list()` and `restore()`
+  only next to `capture()`. `bash -n` must pass. `dotkeep plugin list` and `dotkeep doctor` show
+  a plugin that breaks this.
+- **No prompts.** `list()` and `capture()` run without a terminal, so `read`, `sudo` and other
+  prompts fail at once. Only `install()` and `restore()` can ask for a password.
+- **A time limit.** `list()` and `capture()` are stopped after 5 minutes.
+- **What it changes.** A capture plugin may not delete a file, change another machine's list
+  folder or change chezmoi's own `.chezmoi*` files. A list plugin may not change the repo at all:
+  dotkeep writes its list. dotkeep undoes what breaks these rules.
+- **What a list holds.** The output of `list()` must be UTF-8 text without tabs or other control
+  characters.
+- **No lost lists.** When `list()` prints nothing but the saved list has items, dotkeep keeps the
+  saved list and stops. That is far more often a broken tool than a machine where you uninstalled
+  everything. If you did, delete the file.
+- **Real installs.** After `install()`, every item must show up in `list()`.
+- **Known settings.** A key in `[plugins.<name>]` that the plugin does not declare with
+  `setting` gets a warning, so a typo does not go unnoticed.
 
 ## Built-in plugins
 
@@ -27,8 +108,11 @@ These ship with dotkeep and upgrade with it. All but `watch` can restore.
 - `brew`: Brewfile from Homebrew
 - `apt`: manually installed apt packages, on Debian and Ubuntu
 - `npm-global`: global npm packages
+- `uv-tools`: tools installed with `uv tool install`
+- `pipx`: tools installed with pipx
+- `cargo-crates`: crates installed with `cargo install`
+- `go-tools`: tools installed with `go install`
 - `editor-extensions`: extensions of VS Code style editors
-- `user-tools`: uv, pipx, cargo and go tools
 - `git-repos`: remotes and branches of your git checkouts
 
 Configure one in `[plugins.<name>]` of the config, instead of copying it. To change one
@@ -44,7 +128,20 @@ completely, put a plugin with the same name in `~/.dotkeep/plugins`.
 `sync.plugins` in the config lists which plugins run, in order. A plugin that is not on the list
 does not run.
 
-## Headers
+## Reference
+
+### Functions
+
+| Function | Shape | Runs on | Can prompt |
+|---|---|---|---|
+| `list()` | list | `sync`, and twice on `restore` | no |
+| `install()` | list, optional | `restore`, with the missing items as arguments | yes |
+| `capture()` | capture | `sync` | no |
+| `restore()` | capture, optional | `restore` | yes |
+
+Code outside the functions runs before each one, so keep it to helper functions and constants.
+
+### Headers
 
 The comment lines at the top describe the plugin:
 
@@ -55,7 +152,7 @@ The comment lines at the top describe the plugin:
 # setting: root  folder that holds your checkouts, default ~/Developer
 ```
 
-- `summary`: one line, shown by `dotkeep plugin list`.
+- `summary`: one line, shown by `dotkeep plugin list`. A list plugin shows it as its step.
 - `requires`: commands the plugin needs, separated by spaces. When one is missing, `sync` skips
   the plugin and says so. That keeps one config working on machines with different tools.
 - `any`: commands of which the plugin needs at least one. With none installed, `sync` skips it.
@@ -64,7 +161,7 @@ The comment lines at the top describe the plugin:
 - `setting`: a key the plugin reads from `[plugins.<name>]`, then a description. Repeat it for
   each key. `dotkeep plugin show` and `dotkeep plugin add` show them.
 
-## Variables
+### Variables
 
 | Variable | Value |
 |---|---|
@@ -77,7 +174,7 @@ The comment lines at the top describe the plugin:
 
 dotkeep creates `$SRC/$LISTS` before it runs a plugin.
 
-## Helpers
+### Helpers
 
 | Helper | What it does |
 |---|---|
@@ -87,66 +184,25 @@ dotkeep creates `$SRC/$LISTS` before it runs a plugin.
 | `entries <path>` | shows the number of lines in a file under `SRC`, without blanks and comments |
 | `watch <glob>...` | tracks every file that matches, new files included, and shows a count per glob |
 
-Anything else the plugin prints is shown dimmed under the step.
+The helpers print to stderr, so they never end up in a list. Anything else a plugin prints is
+shown dimmed under the step, except what `list()` prints on stdout.
 
-## Rules for a good plugin
+### Errors
 
-- **Name what it needs.** Put the commands in `requires` or `any`, and let dotkeep skip the
-  plugin on a machine without them.
-- **Make it configurable.** Read paths and choices from `PLUGIN_<KEY>` with a default, such as
-  `root="${PLUGIN_ROOT:-$HOME/Developer}"`, and declare them with `setting`.
-- **Write only under `$SRC/$LISTS`.** That folder belongs to this machine, so two machines never
-  write the same file.
-- **Make the output stable.** Sort lists, and leave out timestamps, ids and anything that changes
-  on every run. A plugin whose output changes every time makes a commit on every sync.
-- **End with a count.** Use `entries` or `show`, so each sync also reminds you what is backed up.
-- **Encrypt secrets.** Pipe them through `chezmoi encrypt` and write a `.asc` file. When
-  `SKIP_ENCRYPTED` is `true`, skip that part and say so with `note`. The `agent-memories`
-  plugin shows how.
-- **Restore only what is missing.** Compare the list with what is installed, and install the
-  difference. Then a second `restore` is safe, and fast. Never remove what the list lacks.
-- **Fail loudly.** The plugin runs with `set -euo pipefail`. A failure stops `sync` before the
-  commit, which is what you want when a list is half written. Add `|| true` only where an empty
-  result is fine, as `grep -v` returns 1 when nothing is left.
+Plugins run with `set -euo pipefail`. A failure stops `sync` before the commit, which is what
+you want when a list is half written. Add `|| true` only where an empty result is fine, as
+`grep -v` returns 1 when nothing is left.
 
-## Example
+### Encrypted files
 
-```bash
-# summary: Global npm packages
-# requires: npm
+Pipe secrets through `chezmoi encrypt` and write a `.asc` file. When `SKIP_ENCRYPTED` is `true`,
+skip that part and say so with `note`. The `agent-memories` plugin shows how.
 
-installed() {
-    npm ls -g --depth=0 --parseable 2>/dev/null \
-        | tail -n +2 \
-        | sed 's|.*/node_modules/||' \
-        | grep -v '^npm$' \
-        | sort || true
-}
+### How plugins talk to dotkeep
 
-capture() {
-    step "Recording global npm packages"
-    installed > "$SRC/$LISTS/npm-global.txt"
-    entries "$LISTS/npm-global.txt"
-}
-
-restore() {
-    local list="$SRC/$LISTS/npm-global.txt" packages=()
-    [[ -f "$list" ]] || return 0
-    step "Installing global npm packages"
-    mapfile -t packages < <(comm -13 <(installed) <(sort "$list"))
-    if (( ${#packages[@]} )); then
-        npm install -g "${packages[@]}"
-    fi
-    show "${#packages[@]}" "npm packages installed"
-}
-```
-
-Code outside the functions runs before either one, so keep it to helper functions.
-
-## How plugins talk to dotkeep
-
-dotkeep runs each plugin in its own bash process: it sources a prelude that defines the helpers,
-sources the plugin, then calls `capture` or `restore`. Each helper prints one line that starts with the byte `\x1e`, then tab-separated fields:
+dotkeep runs each function in its own bash process: it sources a prelude that defines the
+helpers, sources the plugin, then calls the function. Each helper prints one line to stderr that
+starts with the byte `\x1e`, then tab-separated fields:
 
 ```
 \x1estep<TAB>Refreshing Brewfile
@@ -154,7 +210,7 @@ sources the plugin, then calls `capture` or `restore`. Each helper prints one li
 \x1enote<TAB>GPG key locked, skipped
 ```
 
-dotkeep renders those lines. Everything else is printed as it is, dimmed.
+dotkeep renders those lines.
 
 ## Restore with a chezmoi script
 

@@ -56,6 +56,8 @@ def run() -> bool:
         plugin = found.get(name)
         if plugin is None:
             check(False, name, "unknown, remove it from sync.plugins")
+        elif problem := plugins.check(plugin):
+            check(False, name, problem)
         elif plugin.missing:
             check(None, name, f"skipped, needs {', '.join(plugin.missing)}")
         else:

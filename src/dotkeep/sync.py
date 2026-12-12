@@ -218,7 +218,7 @@ def update(config: Config, repo: Repo, background: bool) -> None:
 
 
 def restore(config: Config, repo: Repo, names: list[str], host: str, yes: bool) -> None:
-    """Shows the plan, asks once, then runs each plugin's restore(). One failure does not stop
+    """Shows the plan, asks once, then restores each plugin. One failure does not stop
     the rest: a new machine wants as much installed as possible."""
     found = plugins.available(config)
     names = names or config.plugins
@@ -228,7 +228,7 @@ def restore(config: Config, repo: Repo, names: list[str], host: str, yes: bool) 
     if not (repo.src / lists).is_dir():
         others = ", ".join(known_hosts(config, repo)) or "none yet"
         raise Failure(f"No lists in {lists}. Hosts with lists: {others}. Pick one with --from.")
-    chosen = [found[n] for n in names if "restore" in found[n].actions]
+    chosen = [found[n] for n in names if found[n].can_restore]
     if not chosen:
         raise Failure(f"None of {', '.join(names)} can restore. See: dotkeep plugin list")
 
