@@ -42,7 +42,8 @@ so the flows in `sync.py` never call Typer.
 
 ## Checks
 
-CI runs these on Ubuntu and macOS. Run them before you push:
+CI runs these on Ubuntu and macOS for each pull request and before each release, not on a push
+to main. Run them before you push:
 
 ```bash
 uv run ruff format .
@@ -88,15 +89,15 @@ code them.
 Maintainers only.
 
 1. Bump `version` in `pyproject.toml`, commit and push.
-2. When CI passes, tag the commit with the version and push the tag:
+2. Tag the commit with the version and push the tag:
 
    ```bash
    git tag v1.0.1 && git push origin v1.0.1
    ```
 
-The release workflow checks the tag against `pyproject.toml`, publishes to PyPI with trusted
-publishing, and creates the GitHub release with generated notes, the wheel and the sdist. A
-release that already exists keeps its notes, and gets the files added.
+The release workflow checks the tag against `pyproject.toml`, runs CI, publishes to PyPI with
+trusted publishing, and creates the GitHub release with generated notes, the wheel and the sdist.
+A release that already exists keeps its notes, and gets the files added.
 
 It then opens a pull request on [rdyv/homebrew-tap](https://github.com/rdyv/homebrew-tap) with
 the new formula, written by `.github/tap/formula.py`. The tap's CI installs and tests it. Merge

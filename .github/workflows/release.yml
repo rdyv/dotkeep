@@ -4,7 +4,19 @@ on:
     tags: ["v*"]
 
 jobs:
+  version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check the tag matches the version
+        run: grep -qx "version = \"${GITHUB_REF_NAME#v}\"" pyproject.toml
+
+  ci:
+    needs: version
+    uses: ./.github/workflows/ci.yml
+
   release:
+    needs: ci
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
@@ -16,8 +28,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
-      - name: Check the tag matches the version
-        run: grep -qx "version = \"${TAG#v}\"" pyproject.toml
       - run: uv build
       - run: uv publish --trusted-publishing always
       - name: Create the release, or add the files to one made by hand

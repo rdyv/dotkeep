@@ -1,8 +1,19 @@
 name: ci
+# Runs on pull requests, and from release.yml before a release. Not on every push to main: the
+# release gate catches what a direct push breaks, at a fraction of the runs.
 on:
-  push:
-    branches: [main]
   pull_request:
+    paths-ignore:
+      - README.md
+      - LICENSE
+      - docs/demo/**
+      - docs/demo.gif
+      - .github/ISSUE_TEMPLATE/**
+  workflow_call:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
@@ -16,6 +27,9 @@ jobs:
         with:
           python-version: "3.13"
       - name: Install chezmoi, gitleaks and shellcheck
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
         run: |
           linuxbrew=/home/linuxbrew/.linuxbrew/bin/brew
           if [ -x "$linuxbrew" ]; then
@@ -23,8 +37,12 @@ jobs:
             echo "$(brew --prefix)/bin" >> "$GITHUB_PATH"
           fi
           brew install chezmoi gitleaks shellcheck
-      - run: uv run ruff format --check .
-      - run: uv run ruff check .
-      - run: uv run pyright
-      - run: shellcheck -S warning -s bash src/dotkeep/data/*.sh src/dotkeep/data/pre-commit src/dotkeep/builtin/*.sh docs/demo/setup.sh
+      - if: runner.os == 'Linux'
+        run: uv run ruff format --check .
+      - if: runner.os == 'Linux'
+        run: uv run ruff check .
+      - if: runner.os == 'Linux'
+        run: uv run pyright
+      - if: runner.os == 'Linux'
+        run: shellcheck -S warning -s bash src/dotkeep/data/*.sh src/dotkeep/data/pre-commit src/dotkeep/builtin/*.sh docs/demo/setup.sh
       - run: uv run pytest
