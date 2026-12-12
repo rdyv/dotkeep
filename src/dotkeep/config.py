@@ -1,0 +1,131 @@
+"""~/.dotkeep: the config file, your plugins, state and logs, all in one folder."""
+
+from __future__ import annotations
+
+import os
+import tomllib
+from dataclasses import dataclass, field
+from datetime import datetime
+from importlib.resources import files
+from pathlib import Path
+from typing import Any
+
+import tomlkit
+
+from dotkeep.shell import HOME, expand
+
+Settings = dict[str, Any]
+
+
+class ConfigError(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class Config:
+    root: Path
+    plugins: list[str] = field(default_factory=lambda: ["watch"])
+    lists: str = ".dotkeep/hosts/{host}"
+    message: str = "chore: sync {host} {date}"
+    host: str = ""
+    interval_hours: int = 6
+    settings: dict[str, Settings] = field(default_factory=lambda: {})
+    facts: dict[str, str] = field(default_factory=lambda: {})
+
+    @property
+    def file(self) -> Path:
+        return self.root / "config.toml"
+
+    @property
+    def plugin_dir(self) -> Path:
+        return self.root / "plugins"
+
+    @property
+    def state_dir(self) -> Path:
+        return self.root / "state"
+
+    @property
+    def log(self) -> Path:
+        return self.root / "logs" / "auto.log"
+
+    @property
+    def tracked(self) -> list[Path]:
+        """What chezmoi keeps of this folder. State and logs belong to one machine."""
+        return [p for p in (self.file, self.plugin_dir) if p.exists()]
+
+    def record(self, kind: str, message: str) -> None:
+        """Remembers how the last sync, update or auto run ended, for dotkeep status."""
+        self.state_dir.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
+        (self.state_dir / f"last-{kind}").write_text(f"{stamp}  {message}\n")
+
+    def last(self, kind: str) -> str:
+        path = self.state_dir / f"last-{kind}"
+        return path.read_text().strip() if path.exists() else "never"
+
+    def plugin_env(self, name: str) -> dict[str, str]:
+        """[plugins.<name>] settings as PLUGIN_<KEY> variables. Lists become one item per line."""
+        env: dict[str, str] = {}
+        for key, value in self.settings.get(name, {}).items():
+            items: list[Any] = value if isinstance(value, list) else [value]  # pyright: ignore[reportUnknownVariableType]
+            text = "\n".join(_text(item) for item in items)
+            env["PLUGIN_" + key.upper().replace("-", "_")] = text
+        return env
+
+
+def _text(value: Any) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return expand(str(value))
+
+
+def root() -> Path:
+    return Path(os.environ.get("DOTKEEP_HOME") or HOME / ".dotkeep")
+
+
+def load(base: Path | None = None) -> Config:
+    base = base or root()
+    path = base / "config.toml"
+    if not path.exists():
+        return Config(root=base)
+    try:
+        data = tomllib.loads(path.read_text())
+    except tomllib.TOMLDecodeError as error:
+        raise ConfigError(f"{path}: {error}") from None
+    sync: Settings = data.get("sync", {})
+    auto: Settings = data.get("auto", {})
+    defaults = Config(root=base)
+    return Config(
+        root=base,
+        plugins=_strings(sync.get("plugins", defaults.plugins), "sync.plugins"),
+        lists=str(sync.get("lists", defaults.lists)),
+        message=str(sync.get("message", defaults.message)),
+        host=str(data.get("host", "")),
+        interval_hours=int(auto.get("interval_hours", defaults.interval_hours)),
+        settings=dict(data.get("plugins", {})),
+        facts={str(k): str(v) for k, v in data.get("facts", {}).items()},
+    )
+
+
+def _strings(value: Any, key: str) -> list[str]:
+    if not isinstance(value, list) or not all(isinstance(v, str) for v in value):  # pyright: ignore[reportUnknownVariableType]
+        raise ConfigError(f"{key} must be a list of plugin names")
+    return list(value)  # pyright: ignore[reportUnknownArgumentType]
+
+
+def create(config: Config) -> bool:
+    """Writes the commented default config. Returns False when one exists."""
+    if config.file.exists():
+        return False
+    config.root.mkdir(parents=True, exist_ok=True)
+    config.file.write_text((files("dotkeep") / "data" / "config.toml").read_text())
+    return True
+
+
+def set_plugins(config: Config, names: list[str]) -> None:
+    """Rewrites sync.plugins and keeps the rest of the file, comments included."""
+    create(config)
+    document = tomlkit.parse(config.file.read_text())
+    sync = document.setdefault("sync", tomlkit.table())
+    sync["plugins"] = names
+    config.file.write_text(tomlkit.dumps(document))  # pyright: ignore[reportUnknownMemberType]

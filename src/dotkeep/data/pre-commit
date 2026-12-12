@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Written by dotkeep init. Blocks what does not belong in a dotfiles repo, so dotkeep sync can
+# commit unattended: files over 1 MB, binaries other than pass entries and plists, logs, env files
+# and .DS_Store. Then gitleaks blocks credentials. Encrypted chezmoi files are ASCII armored, so
+# they pass as text.
+set -euo pipefail
+
+max_kb=1024
+blocked=()
+while IFS=$'\t' read -r -d '' added _ path; do
+    kb=$(( $(git cat-file -s ":$path") / 1024 ))
+    case "${path##*/}" in
+        .DS_Store | *.log | .env | .env.* | *.env) blocked+=("$path (unwanted file type)") ;;
+        *.gpg | *.plist) ;;
+        *) [[ "$added" == "-" ]] && blocked+=("$path (binary)") ;;
+    esac
+    (( kb > max_kb )) && blocked+=("$path (${kb} KB, limit ${max_kb} KB)")
+done < <(git diff --cached --numstat -z --no-renames --diff-filter=AM)
+
+if (( ${#blocked[@]} )); then
+    echo "Commit blocked: these staged files do not belong in dotfiles:" >&2
+    printf '  %s\n' "${blocked[@]}" >&2
+    echo "Add them to .chezmoiignore, or unstage them with: git restore --staged <path>" >&2
+    exit 1
+fi
+
+if ! command -v gitleaks >/dev/null 2>&1; then
+    echo "Commit blocked: install gitleaks, so credentials cannot reach the repo." >&2
+    exit 1
+fi
+if ! gitleaks git --staged --no-banner --redact; then
+    echo >&2
+    echo "Commit blocked: staged changes contain credentials." >&2
+    echo "Remove them, or add a gitleaks:allow comment if it is a false positive." >&2
+    exit 1
+fi

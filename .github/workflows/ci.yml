@@ -1,0 +1,30 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: "3.13"
+      - name: Install chezmoi, gitleaks and shellcheck
+        run: |
+          linuxbrew=/home/linuxbrew/.linuxbrew/bin/brew
+          if [ -x "$linuxbrew" ]; then
+            eval "$("$linuxbrew" shellenv)"
+            echo "$(brew --prefix)/bin" >> "$GITHUB_PATH"
+          fi
+          brew install chezmoi gitleaks shellcheck
+      - run: uv run ruff format --check .
+      - run: uv run ruff check .
+      - run: uv run pyright
+      - run: shellcheck -S warning -s bash src/dotkeep/data/*.sh src/dotkeep/data/pre-commit src/dotkeep/builtin/*.sh
+      - run: uv run pytest

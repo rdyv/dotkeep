@@ -1,0 +1,24 @@
+# dotkeep settings. dotkeep sync backs this file up with your dotfiles.
+# Reference: https://github.com/rdyv/dotkeep/blob/main/docs/config.md
+
+# Name of this machine. Its lists go to its own folder. Empty uses the hostname.
+host = ""
+
+[sync]
+# Plugins run in this order. See them with: dotkeep plugin list
+plugins = ["watch"]
+# Where each machine writes its lists, inside the chezmoi source.
+lists = ".dotkeep/hosts/{host}"
+# Commit subject when you do not give one.
+message = "chore: sync {host} {date}"
+
+[auto]
+interval_hours = 6
+
+# Settings for each plugin. dotkeep passes them as PLUGIN_<KEY> variables.
+[plugins.watch]
+# Folders and globs whose new files sync tracks, not only the files tracked already.
+paths = ["~/.config/git"]
+
+# Lines added to the FACTS section of dotkeep help, for notes about your own setup.
+[facts]

@@ -1,0 +1,225 @@
+"""sync takes $HOME into the repo and pushes. update pulls and applies the repo to $HOME.
+restore installs what a machine's lists record."""
+
+from __future__ import annotations
+
+import filecmp
+import subprocess
+import sys
+from datetime import date
+from pathlib import Path
+
+from rich.markup import escape
+from rich.prompt import Confirm, Prompt
+
+from dotkeep import plugins, ui
+from dotkeep.config import Config
+from dotkeep.repo import Repo
+from dotkeep.shell import HOME, Failure, lines, out, passthrough, run, tilde
+
+
+def sync(
+    config: Config,
+    repo: Repo,
+    message: str | None,
+    yes: bool,
+    background: bool,
+    dry_run: bool = False,
+) -> None:
+    """A dry run captures into the repo and shows the changes, but never commits or pushes. It
+    also leaves symlinks in $HOME alone."""
+    if not dry_run:
+        if not repo.hook_active():
+            raise Failure(f"No pre-commit hook in {tilde(repo.src)}. Run: dotkeep init")
+        if url := repo.public_push_url():
+            raise Failure(f"{url} is a public repo. dotkeep only pushes to private ones.")
+    skip_encrypted = background and not repo.gpg_unlocked()
+
+    if not dry_run:
+        restore_symlinks()
+    readd(repo, skip_encrypted)
+    track_settings(config)
+    if not plugins.run_enabled(config, repo, skip_encrypted):
+        config.record("sync", "failed: plugin")
+        raise Failure("Fix the plugin, or remove it from sync.plugins.")
+
+    changes = repo.status()
+    ui.console.print()
+    if dry_run:
+        if changes:
+            ui.changes(changes)
+        ui.console.print(f"[dim]Dry run: nothing committed. The changes stay in {repo.src}.[/]")
+        return
+    if changes:
+        ui.changes(changes)
+        if templates := untracked_templates(repo):
+            ui.console.print(f"\n[dim]Not captured automatically (templates): {templates}[/]")
+        ui.console.print()
+        commit(config, repo, message or ask_message(config, repo, yes or background))
+    push(config, repo)
+
+
+def restore_symlinks() -> None:
+    """A tool that saves through a symlink by writing a fresh file replaces the link with a copy,
+    and re-add cannot see that. An unchanged copy is safe to turn back into the link."""
+    ui.step("Checking tracked symlinks")
+    links = lines(out("chezmoi", "managed", "--include", "symlinks"))
+    for rel in links:
+        target = HOME / rel
+        if not target.is_file() or target.is_symlink():
+            continue
+        dest = Path(out("chezmoi", "cat", str(target)))
+        dest = dest if dest.is_absolute() else target.parent / dest
+        if dest.is_file() and filecmp.cmp(target, dest, shallow=False):
+            run("chezmoi", "apply", "--force", str(target))
+            ui.console.print(f"  [green]restored[/] symlink ~/{escape(rel)}")
+        else:
+            ui.fail(f"~/{rel} is a file now and differs from {dest}, merge by hand")
+    ui.show(len(links), "tracked symlinks")
+
+
+def readd(repo: Repo, skip_encrypted: bool) -> None:
+    ui.step("Re-adding modified files")
+    command = ["chezmoi", "re-add"] + (["--exclude", "encrypted"] if skip_encrypted else [])
+    if not passthrough(*command):
+        raise Failure("chezmoi re-add failed")
+    if skip_encrypted:
+        ui.note("GPG key locked, encrypted files skipped")
+    ui.show(repo.tracked_files(), "tracked files")
+
+
+def track_settings(config: Config) -> None:
+    """The config and your plugins travel with your dotfiles, so every machine runs the same."""
+    if not config.tracked:
+        return
+    ui.step("Backing up dotkeep settings")
+    if not passthrough("chezmoi", "add", *config.tracked):
+        raise Failure(f"chezmoi add {tilde(config.root)} failed")
+    for path in config.tracked:
+        count = len(list(path.glob("*.sh"))) if path.is_dir() else 1
+        ui.show(count, tilde(path))
+
+
+def untracked_templates(repo: Repo) -> str:
+    """Templates cannot be reversed, so re-add skips them and they need capturing by hand."""
+    found = [
+        str(p.relative_to(repo.src))
+        for p in repo.src.rglob("*.tmpl")
+        if not p.relative_to(repo.src).parts[0].startswith(".") and not p.name.startswith("run_")
+    ]
+    return ", ".join(sorted(found))
+
+
+def ask_message(config: Config, repo: Repo, yes: bool) -> str:
+    default = config.message.format(host=repo.host, date=date.today())
+    if yes:
+        return default
+    if not sys.stdin.isatty():
+        raise Failure("Non-interactive, re-run with --yes to commit.")
+    try:
+        return Prompt.ask("Commit message", default=default, console=ui.console)
+    except (KeyboardInterrupt, EOFError):
+        raise Failure(f"Aborted. Left uncommitted in {tilde(repo.src)}", code=0) from None
+
+
+def commit(config: Config, repo: Repo, message: str) -> None:
+    run("git", "add", "-A", cwd=repo.src)
+    if not passthrough("git", "commit", "-q", "-m", message, cwd=repo.src):
+        config.record("sync", "failed: commit rejected by the pre-commit hook")
+        raise Failure("Commit rejected. Fix what the hook reported above, then re-run.")
+
+
+def push(config: Config, repo: Repo) -> None:
+    """Other machines push too, so rebase onto them first. Their lists live in their own
+    folders, so a conflict means both machines changed the same tracked file."""
+    before = repo.git("rev-parse", "@{u}")
+    if run("git", "pull", "--rebase", "-q", cwd=repo.src).returncode != 0:
+        run("git", "rebase", "--abort", cwd=repo.src)
+        config.record("sync", "failed: pull conflict")
+        raise Failure(
+            f"Pull failed: another machine changed the same file. Resolve it in {repo.src}."
+        )
+    after = repo.git("rev-parse", "@{u}")
+    incoming = int(repo.git("rev-list", "--count", f"{before}..{after}") or 0)
+    ahead = int(repo.git("rev-list", "--count", "@{u}..HEAD") or 0)
+    if ahead:
+        if run("git", "push", "-q", cwd=repo.src).returncode != 0:
+            config.record("sync", "failed: push")
+            raise Failure("Push failed.")
+        head = repo.git("rev-parse", "--short", "HEAD")
+        ui.ok(f"Pushed [bold]{head}[/]")
+        config.record("sync", f"ok, pushed {head}")
+    else:
+        ui.console.print("[dim]Nothing changed.[/]")
+        config.record("sync", "ok, nothing changed")
+    if incoming:
+        ui.note(f"{incoming} new commits from other machines. Run: dotkeep update")
+
+
+def update(config: Config, repo: Repo, background: bool) -> None:
+    ui.step("Pulling other machines' changes")
+    before = repo.git("rev-parse", "HEAD")
+    if run("git", "pull", "--rebase", "--autostash", "-q", cwd=repo.src).returncode != 0:
+        run("git", "rebase", "--abort", cwd=repo.src)
+        config.record("update", "failed: pull conflict")
+        raise Failure(f"Pull failed. Resolve it in {repo.src}, then re-run.")
+    ui.show(repo.git("rev-list", "--count", f"{before}..HEAD") or 0, "new commits")
+
+    # chezmoi scripts can install apps and ask for sudo, so a background run applies files only.
+    ui.step("Applying to $HOME")
+    apply = ["chezmoi", "apply"]
+    if background:
+        apply.append("--exclude=scripts" if repo.gpg_unlocked() else "--exclude=scripts,encrypted")
+    if subprocess.run(apply, stdin=subprocess.DEVNULL).returncode != 0:
+        config.record("update", "failed: chezmoi apply")
+        raise Failure("Apply failed. Run dotkeep update in a terminal to see why.")
+    pending = len(lines(out("chezmoi", "status", "--include", "scripts")))
+    if background and pending:
+        ui.note(f"{pending} restore scripts waiting. Run: dotkeep update")
+        config.record("update", f"ok, {pending} restore scripts waiting")
+    else:
+        config.record("update", "ok")
+        ui.ok("Up to date")
+
+
+def restore(config: Config, repo: Repo, names: list[str], host: str, yes: bool) -> None:
+    """Shows the plan, asks once, then runs each plugin's restore(). One failure does not stop
+    the rest: a new machine wants as much installed as possible."""
+    found = plugins.available(config)
+    names = names or config.plugins
+    if unknown := [n for n in names if n not in found]:
+        raise Failure(f"No plugin named {', '.join(unknown)}. See: dotkeep plugin list")
+    lists = config.lists.format(host=host)
+    if not (repo.src / lists).is_dir():
+        others = ", ".join(known_hosts(config, repo)) or "none yet"
+        raise Failure(f"No lists in {lists}. Hosts with lists: {others}. Pick one with --from.")
+    chosen = [found[n] for n in names if "restore" in found[n].actions]
+    if not chosen:
+        raise Failure(f"None of {', '.join(names)} can restore. See: dotkeep plugin list")
+
+    ui.step(f"Restore from {lists}")
+    rows = [
+        (p.name, f"[yellow]skipped, needs {', '.join(p.missing)}[/]" if p.missing else p.summary)
+        for p in chosen
+    ]
+    ui.console.print(ui.grid(rows), "")
+    if not yes:
+        if not sys.stdin.isatty():
+            raise Failure("Non-interactive, re-run with --yes to restore.")
+        if not Confirm.ask("Install these?", default=True, console=ui.console):
+            raise Failure("Nothing restored.", code=0)
+
+    failed = [
+        p.name
+        for p in chosen
+        if plugins.run(config, repo, p, "restore", skip_encrypted=False, lists=lists) != 0
+    ]
+    ui.console.print()
+    if failed:
+        raise Failure(f"Restore failed for {', '.join(failed)}. The output above says why.")
+    ui.ok("Restored")
+
+
+def known_hosts(config: Config, repo: Repo) -> list[str]:
+    """Machines with lists in the repo. Assumes {host} is the last part of sync.lists."""
+    return [p.name for p in sorted(repo.src.glob(config.lists.format(host="*"))) if p.is_dir()]

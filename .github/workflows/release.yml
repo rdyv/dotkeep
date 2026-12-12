@@ -1,0 +1,51 @@
+name: release
+on:
+  release:
+    types: [published]
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      contents: write
+      id-token: write
+    env:
+      TAG: ${{ github.event.release.tag_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Check the tag matches the version
+        run: grep -qx "version = \"${TAG#v}\"" pyproject.toml
+      - run: uv build
+      - run: uv publish --trusted-publishing always
+      - run: gh release upload "$TAG" dist/*
+
+  tap:
+    needs: release
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event.release.tag_name }}
+      GH_TOKEN: ${{ secrets.TAP_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - uses: actions/checkout@v7
+        with:
+          repository: rdyv/homebrew-tap
+          token: ${{ secrets.TAP_TOKEN }}
+          path: tap
+      - name: Open a pull request on the tap
+        run: |
+          version="${TAG#v}"
+          uv run python .github/tap/formula.py "$version" > tap/Formula/dotkeep.rb
+          cd tap
+          if [ -z "$(git status --porcelain)" ]; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -q -c "dotkeep-$version"
+          git commit -q -am "feat: update dotkeep to $version"
+          git push -q -u origin "dotkeep-$version"
+          gh pr create --title "feat: update dotkeep to $version" \
+            --body "Formula for dotkeep $version, written by the dotkeep release workflow."
