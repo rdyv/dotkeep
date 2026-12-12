@@ -88,10 +88,15 @@ code them.
 Maintainers only.
 
 1. Bump `version` in `pyproject.toml`, commit and push.
-2. When CI passes, publish a GitHub release whose tag is the version, such as `v1.0.0`.
+2. When CI passes, tag the commit with the version and push the tag:
+
+   ```bash
+   git tag v1.0.1 && git push origin v1.0.1
+   ```
 
 The release workflow checks the tag against `pyproject.toml`, publishes to PyPI with trusted
-publishing, and attaches the wheel and sdist to the release.
+publishing, and creates the GitHub release with generated notes, the wheel and the sdist. A
+release that already exists keeps its notes, and gets the files added.
 
 It then opens a pull request on [rdyv/homebrew-tap](https://github.com/rdyv/homebrew-tap) with
 the new formula, written by `.github/tap/formula.py`. The tap's CI installs and tests it. Merge

@@ -1,7 +1,7 @@
 name: release
 on:
-  release:
-    types: [published]
+  push:
+    tags: ["v*"]
 
 jobs:
   release:
@@ -11,7 +11,7 @@ jobs:
       contents: write
       id-token: write
     env:
-      TAG: ${{ github.event.release.tag_name }}
+      TAG: ${{ github.ref_name }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v7
@@ -20,13 +20,19 @@ jobs:
         run: grep -qx "version = \"${TAG#v}\"" pyproject.toml
       - run: uv build
       - run: uv publish --trusted-publishing always
-      - run: gh release upload "$TAG" dist/*
+      - name: Create the release, or add the files to one made by hand
+        run: |
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" dist/* --verify-tag --generate-notes
+          fi
 
   tap:
     needs: release
     runs-on: ubuntu-latest
     env:
-      TAG: ${{ github.event.release.tag_name }}
+      TAG: ${{ github.ref_name }}
       GH_TOKEN: ${{ secrets.TAP_TOKEN }}
     steps:
       - uses: actions/checkout@v7
