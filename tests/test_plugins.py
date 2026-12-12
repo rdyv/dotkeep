@@ -60,6 +60,7 @@ def test_own_plugin_replaces_builtin(machine: Machine) -> None:
     own = machine.home / ".dotkeep/plugins/brew.sh"
     own.parent.mkdir(parents=True, exist_ok=True)
     own.write_text('# summary: My Brewfile\ncapture() {\n    step "mine"\n}\n')
+    (own.parent / "._brew.sh").write_bytes(b"\x00\x05\x16\x07\xa3")
     listed = machine.dotkeep("plugin", "list").stdout
     assert "My Brewfile (yours)" in listed
     ran = machine.dotkeep("plugin", "run", "brew")
@@ -105,10 +106,10 @@ def test_unknown_plugin_in_config_stops_sync(machine: Machine) -> None:
 
 def test_builtins_are_documented(tmp_path: Path) -> None:
     found = plugins.available(Config(root=tmp_path))
-    readme = (ROOT / "README.md").read_text()
+    guide = (ROOT / "docs/plugins.md").read_text()
     assert "watch" in found
     for name, plugin in found.items():
         assert plugin.builtin
         assert plugin.summary, f"{name} has no summary"
         assert "capture" in plugin.actions, f"{name} has no capture()"
-        assert f"- `{name}`:" in readme, f"README does not list {name}"
+        assert f"- `{name}`:" in guide, f"docs/plugins.md does not list {name}"

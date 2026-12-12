@@ -1,0 +1,258 @@
+# Guide
+
+Everything about using dotkeep. For settings, see [config.md](config.md). To write a plugin, see
+[plugins.md](plugins.md).
+
+- [Getting started](#getting-started)
+- [Commands](#commands)
+- [New machine](#new-machine)
+- [Safety](#safety)
+- [Troubleshooting](#troubleshooting)
+
+## Getting started
+
+### Requirements
+
+- macOS or Linux
+- [chezmoi](https://chezmoi.io/install/), git and [gitleaks](https://github.com/gitleaks/gitleaks#installing)
+- Python 3.13 or later, unless you install with Homebrew
+
+### Install
+
+```bash
+brew install rdyv/tap/dotkeep    # Homebrew, brings chezmoi and gitleaks too
+uv tool install dotkeep          # or uv
+pipx install dotkeep             # or pipx
+```
+
+Upgrade with `brew upgrade dotkeep` or `uv tool upgrade dotkeep`. For tab completion, run
+`dotkeep --install-completion`.
+
+### Give chezmoi a private remote
+
+Skip this if your chezmoi repo already has one.
+
+```bash
+chezmoi init
+gh repo create dotfiles --private
+chezmoi git -- remote add origin git@github.com:<you>/dotfiles.git
+```
+
+dotkeep refuses to push to a public repo.
+
+### Set up this machine
+
+```bash
+dotkeep init               # pre-commit hook, ~/.dotkeep/config.toml, and plugin suggestions
+dotkeep config --edit      # set the folders to watch
+dotkeep doctor             # check the setup
+```
+
+`init` offers the built-in plugins this machine has the tools for. git config is not cloned, so
+run `dotkeep init` once on every machine.
+
+### Sync
+
+```bash
+dotkeep sync --dry-run     # see what would be committed
+dotkeep sync               # capture, commit, pull --rebase, push
+dotkeep auto on            # do it at login and every 6 hours
+```
+
+### How it works
+
+```mermaid
+flowchart LR
+    subgraph home["$HOME"]
+        files["changed dotfiles"]
+        new["new files in watched folders"]
+        tools["brew, npm, editors, ..."]
+        settings["~/.dotkeep<br/>config and plugins"]
+    end
+    subgraph repo["chezmoi source repo"]
+        dot["dot_* files"]
+        lists[".dotkeep/hosts/&lt;host&gt;/"]
+        hook{"pre-commit hook<br/>no secrets, binaries<br/>or big files"}
+    end
+    remote[("private remote")]
+
+    files -- "re-add" --> dot
+    settings -- "add" --> dot
+    new -- "watch plugin" --> dot
+    tools -- "plugins" --> lists
+    dot --> hook
+    lists --> hook
+    hook -- "commit, pull --rebase, push" --> remote
+    remote -. "dotkeep update: pull, chezmoi apply" .-> home
+    lists -. "dotkeep restore: install" .-> tools
+```
+
+`sync` runs `chezmoi re-add` for the files you track. Then it runs the plugins your config lists:
+small bash files that capture what `re-add` cannot, such as package lists and new files in a
+folder. Each machine writes its lists to its own folder, so two machines never overwrite each
+other. `update` goes the other way: it pulls and runs `chezmoi apply`. `restore` installs what
+the lists record.
+
+chezmoi's own `autoCommit` and `autoPush` only commit what you change through chezmoi. dotkeep
+also captures what apps and package managers change behind its back.
+
+
+## Commands
+
+`dotkeep help` shows all of this, with your own repo URL, GPG key and facts filled in. Every
+command takes `--help`.
+
+### Daily
+
+```bash
+dotkeep sync ["msg"] [--yes]   # capture drift, commit, pull --rebase, push
+dotkeep sync --dry-run         # capture and show the changes, no commit
+dotkeep update                 # pull, apply, run chezmoi scripts
+dotkeep status                 # last runs, drift, ahead and behind, and what needs attention
+dotkeep fix                    # repair what a failed run left, in one go
+dotkeep auto on|off            # sync and update at login and every 6 hours
+```
+
+On one machine, `sync` is all you need. Run `update` on a new machine, or when another machine
+pushed.
+
+### Setup
+
+```bash
+dotkeep init                   # pre-commit hook and config, once per machine
+dotkeep doctor                 # check tools, repo, hook, config and plugins
+dotkeep restore [--from HOST]  # install what the lists record
+dotkeep config [--edit]        # show or edit ~/.dotkeep/config.toml
+```
+
+### Files and secrets
+
+Thin wrappers, so one command covers the day:
+
+```bash
+dotkeep add [--secret] <file>  # chezmoi add, encrypted with --secret
+dotkeep forget|edit <file>     # chezmoi forget, or chezmoi edit --apply
+dotkeep diff|ls|cd             # chezmoi diff, managed, cd
+dotkeep secret [ls|show|copy|add|rm] <name>   # pass, if you use it
+```
+
+### Plugins
+
+```bash
+dotkeep plugin list            # every plugin, and which ones sync runs
+dotkeep plugin add|remove <name>
+dotkeep plugin show <name>     # its settings and source
+dotkeep plugin new <name>      # write your own
+dotkeep plugin run <name>      # run one alone, without committing
+```
+
+### Background runs
+
+`dotkeep auto on` installs a launchd agent on macOS, or a systemd user timer on Linux. It runs
+`sync`, then `update`, at login and every `auto.interval_hours`.
+
+- It records the PATH of the shell that ran `auto on`, so background runs find the same tools.
+  Run `auto on` again after you change your PATH.
+- It skips chezmoi scripts, because they can install apps or ask for sudo.
+- It skips encrypted files while the GPG key is locked, so it never prompts.
+- It retries a failed pull or push twice, 30 seconds apart.
+- A run that still fails sends a notification with the reason. Run `dotkeep fix`.
+
+The log is `~/.dotkeep/logs/auto.log`. `dotkeep status` shows the last runs.
+
+## New machine
+
+1. Copy your SSH and GPG private keys across by hand. Nothing decrypts without them.
+
+   ```bash
+   ssh-add ~/.ssh/id_ed25519 && ssh -T git@github.com
+   gpg --import /path/to/secret-key.asc
+   ```
+
+2. Install chezmoi and dotkeep, and apply your repo. This restores your files and `~/.dotkeep`.
+
+   ```bash
+   brew install rdyv/tap/dotkeep
+   chezmoi init --apply git@github.com:<you>/dotfiles.git
+   ```
+
+3. Install the hook, install what your lists record, and turn on background sync.
+
+   ```bash
+   dotkeep init
+   dotkeep restore --from <old-host>
+   dotkeep auto on
+   ```
+
+`dotkeep help` prints these steps with your own repo URL and GPG key.
+
+### Restore
+
+`restore` runs the `restore` function of each enabled plugin: packages, extensions, tools, git
+checkouts and MCP servers.
+
+```bash
+dotkeep restore                       # this machine's lists, every enabled plugin
+dotkeep restore --from laptop         # another machine's lists
+dotkeep restore brew git-repos --yes  # some plugins, without asking
+```
+
+- It shows the plan and asks once before it installs anything.
+- Each plugin installs only what is missing, so a second run is safe.
+- A failed plugin does not stop the others.
+
+To install on every `chezmoi apply` instead, use a `run_onchange_` script. See
+[plugins.md](plugins.md#restore-with-a-chezmoi-script).
+
+## Safety
+
+`sync` can run unattended, so it checks before every commit and push.
+
+- **Pre-commit hook.** `sync` refuses to run without the hook that `init` installs. The hook
+  blocks credentials (gitleaks), binaries other than `.gpg` and `.plist` files, files over 1 MB,
+  logs, `.env` files and `.DS_Store`.
+- **Private repos only.** `sync` tries an anonymous clone of every push URL of the remote that
+  `git push` uses, with your git config turned off. Only a public repo allows that, and then
+  `sync` stops.
+- **No half-written lists.** A failing plugin stops the run before the commit.
+- **No prompts in the background.** Background runs skip chezmoi scripts, and skip encrypted
+  files while the GPG key is locked.
+- **Secrets stay encrypted.** `dotkeep add --secret` stores a file encrypted. Plugins that save
+  tokens, such as `claude-mcp`, write `.asc` files through `chezmoi encrypt`.
+
+Report a security problem privately. See [SECURITY.md](../SECURITY.md).
+
+## Troubleshooting
+
+Start with `dotkeep status`. It ends with what needs attention.
+
+- After a failed run, run `dotkeep fix`. It finishes a half-done pull, pushes what was left,
+  applies other machines' changes and runs waiting scripts. Only a real conflict stops it.
+- For setup problems, run `dotkeep doctor`. It checks the tools, repo, hook, config and plugins,
+  and says what to run.
+
+### Messages
+
+- **No pre-commit hook.** Run `dotkeep init`. git config is not cloned, so each machine needs it.
+- **A public repo.** Make the repo private, or point the push remote at a private one.
+- **Commit blocked.** The hook printed the files. Add them to `.chezmoiignore`, or unstage them
+  with `git restore --staged <path>` in `dotkeep cd`. For a false positive, add a
+  `gitleaks:allow` comment.
+- **Non-interactive, re-run with --yes.** `sync` asks for a commit message only on a terminal.
+- **Plugin failed.** Run it alone with `dotkeep plugin run <name>` to see its output.
+- **Unknown plugins in config.toml.** A name in `sync.plugins` does not exist. Check
+  `dotkeep plugin list`.
+- **No lists for this host.** `restore` reads this machine's lists. Name another machine with
+  `--from`. The error lists the machines that have lists.
+- **Pull failed: another machine changed a file.** Two machines changed the same tracked file.
+  Resolve it in `dotkeep cd`, then run `dotkeep fix`.
+- **Pull failed** with another reason. The rest of the line is git's own error, such as a
+  network or SSH problem. Fix that, then run `dotkeep fix`.
+- **R in the drift list.** A chezmoi script changed and has not run yet. Run `dotkeep update` in
+  a terminal.
+
+### Background runs
+
+`dotkeep status` shows the last runs, and the full log is `~/.dotkeep/logs/auto.log`. If a
+background run records different lists than a run by hand, its PATH differs from your shell's.
+Run `dotkeep auto on` again from your usual shell.

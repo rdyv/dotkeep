@@ -16,6 +16,22 @@ dotkeep restore my-tool           # runs restore, after asking
 
 `plugin new` writes the file from a template and adds it to `sync.plugins` in the config.
 
+## Built-in plugins
+
+These ship with dotkeep and upgrade with it. All but `watch` can restore.
+
+- `watch`: new files in watched folders, not only the tracked ones
+- `brew`: Brewfile from Homebrew
+- `apt`: manually installed apt packages, on Debian and Ubuntu
+- `npm-global`: global npm packages
+- `editor-extensions`: extensions of VS Code style editors
+- `user-tools`: uv, pipx, cargo and go tools
+- `git-repos`: remotes and branches of your git checkouts
+- `claude-mcp`: Claude Code MCP servers, encrypted
+
+Configure one in `[plugins.<name>]` of the config, instead of copying it. To change one
+completely, put a plugin with the same name in `~/.dotkeep/plugins`.
+
 ## Where plugins come from
 
 - **Built-in** plugins ship with dotkeep and upgrade with it. Configure them in the config; do

@@ -81,11 +81,13 @@ def available(config: Config) -> dict[str, Plugin]:
     """Every plugin by name. Your own replace built-in ones with the same name."""
     found: dict[str, Plugin] = {}
     for entry in sorted(BUILTIN.iterdir(), key=lambda e: e.name):
-        if entry.name.endswith(".sh"):
+        if entry.name.endswith(".sh") and NAME.match(entry.name[:-3]):
             found[entry.name[:-3]] = parse(entry.name[:-3], entry, builtin=True)
     if config.plugin_dir.is_dir():
+        # The name check also skips the ._ files macOS writes on some drives.
         for path in sorted(config.plugin_dir.glob("*.sh")):
-            found[path.stem] = parse(path.stem, path, builtin=False)
+            if NAME.match(path.stem):
+                found[path.stem] = parse(path.stem, path, builtin=False)
     return found
 
 

@@ -33,7 +33,7 @@ src/dotkeep/
   builtin/       plugins that ship with dotkeep
   data/          prelude.sh (plugin helpers), pre-commit hook, config and plugin templates
 tests/           end-to-end tests in a throwaway HOME with a local bare remote
-docs/            config and plugin guides
+docs/            user guide, config and plugin reference, and the demo
 ```
 
 A command raises `Failure` to stop with a message. `cli.main` prints it and exits with its code,
@@ -47,7 +47,7 @@ CI runs these on Ubuntu and macOS. Run them before you push:
 uv run ruff format .
 uv run ruff check .
 uv run pyright
-shellcheck -S warning -s bash src/dotkeep/data/*.sh src/dotkeep/data/pre-commit src/dotkeep/builtin/*.sh
+shellcheck -S warning -s bash src/dotkeep/data/*.sh src/dotkeep/data/pre-commit src/dotkeep/builtin/*.sh docs/demo/setup.sh
 uv run pytest
 ```
 
@@ -68,7 +68,7 @@ public-repo guard against a public GitHub repo, so it needs the network.
    uv run dotkeep restore <name>
    ```
 
-3. Add it to the plugin list in the README. A test checks this.
+3. Add it to the built-in list in `docs/plugins.md`. A test checks this.
 4. Run shellcheck on it.
 
 A built-in plugin must never print a secret, and must read paths from settings rather than hard

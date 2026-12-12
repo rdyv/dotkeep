@@ -28,7 +28,7 @@ if ! command -v gitleaks >/dev/null 2>&1; then
     echo "Commit blocked: install gitleaks, so credentials cannot reach the repo." >&2
     exit 1
 fi
-if ! gitleaks git --staged --no-banner --redact; then
+if ! gitleaks git --staged --no-banner --redact --verbose --log-level warn; then
     echo >&2
     echo "Commit blocked: staged changes contain credentials." >&2
     echo "Remove them, or add a gitleaks:allow comment if it is a false positive." >&2

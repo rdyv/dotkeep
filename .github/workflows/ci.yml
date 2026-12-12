@@ -26,5 +26,5 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run ruff check .
       - run: uv run pyright
-      - run: shellcheck -S warning -s bash src/dotkeep/data/*.sh src/dotkeep/data/pre-commit src/dotkeep/builtin/*.sh
+      - run: shellcheck -S warning -s bash src/dotkeep/data/*.sh src/dotkeep/data/pre-commit src/dotkeep/builtin/*.sh docs/demo/setup.sh
       - run: uv run pytest
