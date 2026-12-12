@@ -12,7 +12,7 @@ from dotkeep.shell import tilde
 REQUIRED = {"chezmoi": "tracks the files", "git": "commits and pushes"}
 OPTIONAL = {
     "gitleaks": "the pre-commit hook blocks every commit without it",
-    "gpg": "encrypts secrets and the claude-mcp list",
+    "gpg": "encrypts secrets and the Claude MCP servers",
     "pass": "dotkeep secret",
 }
 

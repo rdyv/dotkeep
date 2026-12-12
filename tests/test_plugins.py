@@ -113,3 +113,33 @@ def test_builtins_are_documented(tmp_path: Path) -> None:
         assert plugin.summary, f"{name} has no summary"
         assert "capture" in plugin.actions, f"{name} has no capture()"
         assert f"- `{name}`:" in guide, f"docs/plugins.md does not list {name}"
+
+
+def test_agent_memories_adds_text_files_only(machine: Machine) -> None:
+    assert machine.dotkeep("init").returncode == 0
+    bin_dir = machine.home / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "codex").write_text("#!/bin/sh\n")
+    (bin_dir / "codex").chmod(0o755)
+    machine.env["PATH"] = f"{bin_dir}:{machine.env['PATH']}"
+    memory = machine.home / ".claude/projects/-work-app/memory"
+    memory.mkdir(parents=True)
+    (memory / "MEMORY.md").write_text("- uses pnpm\n")
+    skill = machine.home / ".claude/skills/review"
+    (skill / ".git").mkdir(parents=True)
+    (skill / "SKILL.md").write_text("# Review\n")
+    (skill / "logo.png").write_bytes(b"\x89PNG\x00\x00")
+    (skill / ".git/config").write_text("[core]\n")
+    (machine.home / ".gemini").mkdir()
+    (machine.home / ".gemini/GEMINI.md").write_text("Answer briefly.\n")
+
+    ran = machine.dotkeep("plugin", "run", "agent-memories")
+    assert ran.returncode == 0, ran.stdout + ran.stderr
+    assert "Claude Code files" in ran.stdout
+    assert "Gemini CLI files" in ran.stdout
+    claude = machine.src / "dot_claude"
+    assert (claude / "projects/-work-app/memory/MEMORY.md").exists()
+    assert (claude / "skills/review/SKILL.md").exists()
+    assert not (claude / "skills/review/logo.png").exists()
+    assert not (claude / "skills/review/dot_git").exists()
+    assert (machine.src / "dot_gemini/GEMINI.md").exists()

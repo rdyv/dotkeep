@@ -1,7 +1,7 @@
 <h1 align="center">dotkeep</h1>
 
 <p align="center">
-  <strong>Keep your Claude Code memories, Brewfile and editor extensions in your dotfiles, on every machine.</strong><br>
+  <strong>Keep your agent memories, Brewfile and editor extensions in your dotfiles, on every machine.</strong><br>
   A companion for <a href="https://chezmoi.io">chezmoi</a> on macOS and Linux.
 </p>
 
@@ -16,7 +16,7 @@
 </p>
 
 Claude Code saved three memories about your project this week. You wrote a skill, added a Codex
-rule, ran `brew install` a dozen times and tried two new editor extensions.
+rule and a Cursor command, ran `brew install` a dozen times and tried two new editor extensions.
 
 None of it is in your dotfiles repo. chezmoi only re-adds files it already tracks, and it has no
 idea what you installed. You find out on the next laptop, where your agent has forgotten
@@ -28,31 +28,26 @@ work laptop shows up on your home machine the same day.
 
 ## What it keeps
 
-- New files in folders you watch: agent memories, skills, rules, prompts, shell functions.
+- Agent memories, instructions, rules, skills and commands of Claude Code, Codex, Gemini CLI,
+  Cursor, GitHub Copilot, opencode, Amp, Windsurf, Kiro, Cline and Roo Code.
 - Claude Code MCP servers, encrypted, without the session state around them in `~/.claude.json`.
+- New files in any other folder you watch, such as your shell functions.
 - Homebrew, apt, npm, uv, pipx, cargo and go packages, as lists `dotkeep restore` reinstalls.
 - Extensions of VS Code, Cursor and other VS Code style editors.
 - The remotes and branches of your git checkouts, so a new machine can clone them all.
 - Every change to a file chezmoi already tracks.
 
-## Share your agents' memory between machines
+## Agent memories
 
-```toml
-# ~/.dotkeep/config.toml
-[sync]
-plugins = ["watch", "claude-mcp", "brew", "editor-extensions"]
+Turn on the `agent-memories` plugin, and every agent you use keeps its memory on every machine.
 
-[plugins.watch]
-paths = [
-  "~/.claude/skills",
-  "~/.claude/agents",
-  "~/.claude/projects/*/memory",
-  "~/.codex/rules",
-]
+```bash
+dotkeep plugin add agent-memories
 ```
 
-Add `~/.claude/CLAUDE.md` and `~/.codex/AGENTS.md` once with `dotkeep add`. From then on, edits to
-them sync like any tracked file.
+It picks up `CLAUDE.md`, `AGENTS.md` and `GEMINI.md`, Claude Code's per-project memory, and the
+skills, rules, commands and prompts each agent keeps in your home folder. Only text files go in.
+A skill that ships an image or a git checkout does not block the commit.
 
 Claude Code names each project's memory folder after the project's path. A memory follows you to
 another machine when the checkout sits at the same path there.

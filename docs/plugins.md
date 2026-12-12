@@ -21,13 +21,15 @@ dotkeep restore my-tool           # runs restore, after asking
 These ship with dotkeep and upgrade with it. All but `watch` can restore.
 
 - `watch`: new files in watched folders, not only the tracked ones
+- `agent-memories`: memories, rules, skills and commands of Claude Code, Codex, Gemini CLI,
+  Cursor, GitHub Copilot, opencode, Amp, Windsurf, Kiro, Cline and Roo Code, and Claude Code MCP
+  servers, encrypted
 - `brew`: Brewfile from Homebrew
 - `apt`: manually installed apt packages, on Debian and Ubuntu
 - `npm-global`: global npm packages
 - `editor-extensions`: extensions of VS Code style editors
 - `user-tools`: uv, pipx, cargo and go tools
 - `git-repos`: remotes and branches of your git checkouts
-- `claude-mcp`: Claude Code MCP servers, encrypted
 
 Configure one in `[plugins.<name>]` of the config, instead of copying it. To change one
 completely, put a plugin with the same name in `~/.dotkeep/plugins`.
@@ -99,8 +101,8 @@ Anything else the plugin prints is shown dimmed under the step.
   on every run. A plugin whose output changes every time makes a commit on every sync.
 - **End with a count.** Use `entries` or `show`, so each sync also reminds you what is backed up.
 - **Encrypt secrets.** Pipe them through `chezmoi encrypt` and write a `.asc` file. When
-  `SKIP_ENCRYPTED` is `true`, skip that part and say so with `note`. The `claude-mcp` plugin
-  shows how.
+  `SKIP_ENCRYPTED` is `true`, skip that part and say so with `note`. The `agent-memories`
+  plugin shows how.
 - **Restore only what is missing.** Compare the list with what is installed, and install the
   difference. Then a second `restore` is safe, and fast. Never remove what the list lacks.
 - **Fail loudly.** The plugin runs with `set -euo pipefail`. A failure stops `sync` before the

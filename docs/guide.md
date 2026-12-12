@@ -218,7 +218,7 @@ To install on every `chezmoi apply` instead, use a `run_onchange_` script. See
 - **No prompts in the background.** Background runs skip chezmoi scripts, and skip encrypted
   files while the GPG key is locked.
 - **Secrets stay encrypted.** `dotkeep add --secret` stores a file encrypted. Plugins that save
-  tokens, such as `claude-mcp`, write `.asc` files through `chezmoi encrypt`.
+  tokens, such as `agent-memories`, write `.asc` files through `chezmoi encrypt`.
 
 Report a security problem privately. See [SECURITY.md](../SECURITY.md).
 
