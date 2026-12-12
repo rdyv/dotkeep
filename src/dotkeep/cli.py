@@ -21,7 +21,7 @@ from dotkeep import auto, config, doctor, plugins, ui
 from dotkeep import sync as flows
 from dotkeep.config import Config, ConfigError
 from dotkeep.repo import Repo, gpg_key, missing_tools, open_repo
-from dotkeep.shell import Failure, lines, out, passthrough, run, tilde
+from dotkeep.shell import Failure, lines, passthrough, run, tilde
 
 VERSION = package_version("dotkeep")
 DAILY = "Daily"
@@ -195,7 +195,8 @@ def status() -> None:
     ui.console.print(ui.grid(rows), "")
 
     ui.step("Drift between $HOME and the repo")
-    drift = lines(out("chezmoi", "status"))
+    # Unstripped: the first line can start with a space, and the code is two columns wide.
+    drift = lines(run("chezmoi", "status").stdout)
     for line in drift[:15]:
         ui.console.print(f"  [yellow]{escape(line[:2])}[/] {escape(line[3:])}")
     if drift:

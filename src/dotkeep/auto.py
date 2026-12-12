@@ -149,7 +149,9 @@ def _run_locked(config: Config, src: Path) -> None:
             return
         time.sleep(30)
     for args in (["sync", "--background"], ["update", "--background"]):
-        if subprocess.run([sys.executable, "-m", "dotkeep", *args]).returncode != 0:
+        # The log is no terminal, so Rich would wrap at 80 columns and cut status's last lines.
+        wide = os.environ | {"COLUMNS": "200"}
+        if subprocess.run([sys.executable, "-m", "dotkeep", *args], env=wide).returncode != 0:
             config.record("auto", f"failed, see {tilde(config.log)}")
             notify("Background sync failed. Run: dotkeep status")
             return
