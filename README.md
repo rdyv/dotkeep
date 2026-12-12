@@ -1,7 +1,7 @@
 <h1 align="center">dotkeep</h1>
 
 <p align="center">
-  <strong>Your dotfiles repo, always in step with your machine.</strong><br>
+  <strong>Keep your Claude Code memories, Brewfile and editor extensions in your dotfiles, on every machine.</strong><br>
   A companion for <a href="https://chezmoi.io">chezmoi</a> on macOS and Linux.
 </p>
 
@@ -15,23 +15,55 @@
   <img src="docs/demo.gif" alt="dotkeep init, sync and status in a terminal" width="820">
 </p>
 
-Apps rewrite their own config. `brew install` never touches your Brewfile. A new file in a
-tracked folder stays untracked. Your dotfiles repo falls behind, and you find out on the next
-laptop.
+Claude Code saved three memories about your project this week. You wrote a skill, added a Codex
+rule, ran `brew install` a dozen times and tried two new editor extensions.
 
-**dotkeep closes the gap.** One command captures it all, commits it and pushes it. Turn on auto,
-and it happens in the background.
+None of it is in your dotfiles repo. chezmoi only re-adds files it already tracks, and it has no
+idea what you installed. You find out on the next laptop, where your agent has forgotten
+everything.
 
-## Why dotkeep
+dotkeep picks all of it up, commits it and pushes it to your private repo. With `auto` on, it runs
+at login and every 6 hours, and pulls in what your other machines pushed. A memory saved on your
+work laptop shows up on your home machine the same day.
 
-- **Captures what chezmoi cannot see.** Changed files, new files in watched folders, and lists of
-  what you installed: Homebrew, apt, npm, editor extensions, uv, pipx, cargo, go, git checkouts.
-- **Rebuilds a new machine.** `dotkeep restore` installs everything the lists record.
-- **Runs unattended, safely.** Blocks secrets, binaries and big files. Refuses public repos.
-  Never prompts in the background.
-- **Fixes itself.** Retries network blips. `dotkeep status` says what is wrong, and
-  `dotkeep fix` repairs it.
-- **Extends in a few lines of bash.** Write a plugin for anything else you want to keep.
+## What it keeps
+
+- New files in folders you watch: agent memories, skills, rules, prompts, shell functions.
+- Claude Code MCP servers, encrypted, without the session state around them in `~/.claude.json`.
+- Homebrew, apt, npm, uv, pipx, cargo and go packages, as lists `dotkeep restore` reinstalls.
+- Extensions of VS Code, Cursor and other VS Code style editors.
+- The remotes and branches of your git checkouts, so a new machine can clone them all.
+- Every change to a file chezmoi already tracks.
+
+## Share your agents' memory between machines
+
+```toml
+# ~/.dotkeep/config.toml
+[sync]
+plugins = ["watch", "claude-mcp", "brew", "editor-extensions"]
+
+[plugins.watch]
+paths = [
+  "~/.claude/skills",
+  "~/.claude/agents",
+  "~/.claude/projects/*/memory",
+  "~/.codex/rules",
+]
+```
+
+Add `~/.claude/CLAUDE.md` and `~/.codex/AGENTS.md` once with `dotkeep add`. From then on, edits to
+them sync like any tracked file.
+
+Claude Code names each project's memory folder after the project's path. A memory follows you to
+another machine when the checkout sits at the same path there.
+
+## Safe to leave running
+
+A pre-commit hook checks every commit. gitleaks blocks credentials. Binaries, logs, `.env` files
+and anything over 1 MB are blocked too. dotkeep will not push to a public repo.
+
+Background runs never prompt. They retry network errors, and they stop on a conflict instead of
+guessing. When a run fails, you get a notification, and `dotkeep fix` repairs it.
 
 ## Install
 

@@ -1,7 +1,7 @@
 # Guide
 
-Everything about using dotkeep. For settings, see [config.md](config.md). To write a plugin, see
-[plugins.md](plugins.md).
+How to set up dotkeep, use it every day, move to a new machine and fix a failed run. Settings are
+in [config.md](config.md), and plugins in [plugins.md](plugins.md).
 
 - [Getting started](#getting-started)
 - [Commands](#commands)
