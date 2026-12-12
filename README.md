@@ -109,7 +109,8 @@ dotkeep sync ["msg"] [--yes]   # capture drift, commit, pull --rebase, push
 dotkeep sync --dry-run         # capture and show the changes, no commit
 dotkeep update                 # pull, apply, run chezmoi scripts
 dotkeep restore [--from HOST]  # install what the lists record
-dotkeep status                 # last runs, drift, ahead/behind, auto
+dotkeep status                 # last runs, drift, ahead/behind, auto, and what needs attention
+dotkeep fix                    # repair what a failed run left, in one go
 dotkeep auto on|off            # sync and update at login and on an interval
 dotkeep plugin ...             # list, add, remove, show, new, run
 dotkeep config [--edit]        # show or edit ~/.dotkeep/config.toml
@@ -130,8 +131,10 @@ On one machine, `sync` is all you need. Run `update` on a new machine, or when `
 a chezmoi script changed and has not run yet.
 
 Background runs skip chezmoi scripts, because scripts can install apps or ask for sudo. They also
-skip encrypted files while the GPG key is locked, so they never prompt. A failed run sends a
-notification, and `dotkeep status` shows the last runs.
+skip encrypted files while the GPG key is locked, so they never prompt. A failed pull or push is
+retried twice, 30 seconds apart, so a network blip heals itself. A run that still fails sends a
+notification with the reason. Then `dotkeep fix` pushes what was left, pulls, applies and runs
+the waiting scripts.
 
 ## Everything in ~/.dotkeep
 
@@ -236,7 +239,8 @@ chezmoi `run_onchange_` scripts still work, if you prefer chezmoi to install on 
 
 ## Troubleshooting
 
-Start with `dotkeep doctor`. It checks everything below and says what to run.
+After a failed run, start with `dotkeep fix`. It repairs everything except a real conflict.
+For setup problems, `dotkeep doctor` checks everything below and says what to run.
 
 - **No pre-commit hook.** Run `dotkeep init`. git config is not cloned, so each machine needs it.
 - **A public repo.** Make the repo private, or point the push remote at a private one.
@@ -249,7 +253,10 @@ Start with `dotkeep doctor`. It checks everything below and says what to run.
   `--from`. The error lists the machines that have lists.
 - **Unknown plugins in config.toml.** A plugin in `sync.plugins` does not exist. Check
   `dotkeep plugin list`.
-- **Pull failed.** Two machines changed the same tracked file. Resolve it in `chezmoi cd`.
+- **Pull failed: another machine changed a file.** Two machines changed the same tracked file.
+  Resolve it in `dotkeep cd`, then run `dotkeep fix`.
+- **Pull failed** with another reason. The rest of the line is git's own error, such as a network
+  or SSH problem. Fix that, then run `dotkeep fix`.
 - **Background runs.** `dotkeep status` shows the last runs. The full log is
   `~/.dotkeep/logs/auto.log`.
 

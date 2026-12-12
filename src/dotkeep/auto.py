@@ -11,7 +11,7 @@ from datetime import datetime
 from pathlib import Path
 
 from dotkeep.config import Config
-from dotkeep.shell import HOME, run, tilde
+from dotkeep.shell import HOME, run
 
 MACOS = sys.platform == "darwin"
 LABEL = "dotkeep.auto"
@@ -108,7 +108,8 @@ def turn_off() -> None:
 
 def notify(message: str) -> None:
     if MACOS:
-        run("osascript", "-e", f'display notification "{message}" with title "dotkeep"')
+        text = message.replace("\\", "").replace('"', "'")
+        run("osascript", "-e", f'display notification "{text}" with title "dotkeep"')
     elif shutil.which("notify-send"):
         run("notify-send", "dotkeep", message)
 
@@ -152,8 +153,9 @@ def _run_locked(config: Config, src: Path) -> None:
         # The log is no terminal, so Rich would wrap at 80 columns and cut status's last lines.
         wide = os.environ | {"COLUMNS": "200"}
         if subprocess.run([sys.executable, "-m", "dotkeep", *args], env=wide).returncode != 0:
-            config.record("auto", f"failed, see {tilde(config.log)}")
-            notify("Background sync failed. Run: dotkeep status")
+            reason = config.last(args[0])[18:].removeprefix("failed: ") or "see the log"
+            config.record("auto", f"failed in {args[0]}: {reason}")
+            notify(f"Background {args[0]} failed: {reason}. Run: dotkeep fix")
             return
     config.record("auto", "ok")
 

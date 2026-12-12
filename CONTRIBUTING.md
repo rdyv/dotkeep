@@ -23,7 +23,8 @@ src/dotkeep/
   cli.py         commands, built with Typer. Thin: each loads the context and calls a module
   config.py      ~/.dotkeep and config.toml: load, validate, enable or disable plugins
   repo.py        the chezmoi source repo: git calls and the safety checks
-  sync.py        the sync, update and restore flows
+  sync.py        the sync, update, restore and fix flows
+  health.py      what needs attention, for status and fix
   doctor.py      dotkeep doctor: every check in one list
   plugins.py     find, resolve and run plugins, and render what they print
   auto.py        launchd and systemd schedule

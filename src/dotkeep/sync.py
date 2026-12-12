@@ -6,13 +6,14 @@ from __future__ import annotations
 import filecmp
 import subprocess
 import sys
+import time
 from datetime import date
 from pathlib import Path
 
 from rich.markup import escape
 from rich.prompt import Confirm, Prompt
 
-from dotkeep import plugins, ui
+from dotkeep import health, plugins, ui
 from dotkeep.config import Config
 from dotkeep.repo import Repo
 from dotkeep.shell import HOME, Failure, lines, out, passthrough, run, tilde
@@ -56,7 +57,7 @@ def sync(
             ui.console.print(f"\n[dim]Not captured automatically (templates): {templates}[/]")
         ui.console.print()
         commit(config, repo, message or ask_message(config, repo, yes or background))
-    push(config, repo)
+    push(config, repo, background)
 
 
 def restore_symlinks() -> None:
@@ -129,16 +130,27 @@ def commit(config: Config, repo: Repo, message: str) -> None:
         raise Failure("Commit rejected. Fix what the hook reported above, then re-run.")
 
 
-def push(config: Config, repo: Repo) -> None:
+# A background run retries this often, this many seconds apart, so a network blip heals itself.
+RETRIES = 2
+RETRY_WAIT = 30
+
+
+def push(config: Config, repo: Repo, background: bool = False) -> None:
     """Other machines push too, so rebase onto them first. Their lists live in their own
     folders, so a conflict means both machines changed the same tracked file."""
+    retries = RETRIES if background else 0
     before = repo.git("rev-parse", "@{u}")
-    pull(config, repo, "sync")
+    pull(config, repo, "sync", retries=retries)
     after = repo.git("rev-parse", "@{u}")
     incoming = int(repo.git("rev-list", "--count", f"{before}..{after}") or 0)
     ahead = int(repo.git("rev-list", "--count", "@{u}..HEAD") or 0)
     if ahead:
         pushed = run("git", "push", "-q", cwd=repo.src)
+        for _ in range(retries):
+            if pushed.returncode == 0:
+                break
+            time.sleep(RETRY_WAIT)
+            pushed = run("git", "push", "-q", cwd=repo.src)
         if pushed.returncode != 0:
             reason = last_line(pushed.stderr)
             config.record("sync", f"failed: push, {reason}")
@@ -153,23 +165,28 @@ def push(config: Config, repo: Repo) -> None:
         ui.note(f"{incoming} new commits from other machines. Run: dotkeep update")
 
 
-def pull(config: Config, repo: Repo, kind: str, *options: str) -> None:
-    """Rebases onto the remote. A failure names the conflicting files, or else says what git
-    said, such as a network or login error, so a background run's log shows the real cause."""
-    result = run("git", "pull", "--rebase", "-q", *options, cwd=repo.src)
-    if result.returncode == 0:
-        return
-    conflicts = lines(repo.git("diff", "--name-only", "--diff-filter=U"))
-    run("git", "rebase", "--abort", cwd=repo.src)
-    if conflicts:
-        config.record(kind, f"failed: pull conflict in {', '.join(conflicts)}")
-        raise Failure(
-            f"Pull failed: another machine changed {', '.join(conflicts)}. "
-            f"Resolve it in {repo.src}, then re-run."
-        )
-    reason = last_line(result.stderr)
-    config.record(kind, f"failed: pull, {reason}")
-    raise Failure(f"Pull failed: {reason}")
+def pull(config: Config, repo: Repo, kind: str, *options: str, retries: int = 0) -> None:
+    """Rebases onto the remote. A conflict names the files and never retries. Any other failure,
+    such as a network or login error, is retried, then reported with git's own words."""
+    for attempt in range(retries + 1):
+        if attempt:
+            time.sleep(RETRY_WAIT)
+        result = run("git", "pull", "--rebase", "-q", *options, cwd=repo.src)
+        if result.returncode == 0:
+            return
+        conflicts = lines(repo.git("diff", "--name-only", "--diff-filter=U"))
+        if health.rebase_stuck(repo):
+            run("git", "rebase", "--abort", cwd=repo.src)
+        if conflicts:
+            config.record(kind, f"failed: pull conflict in {', '.join(conflicts)}")
+            raise Failure(
+                f"Pull failed: another machine changed {', '.join(conflicts)}. "
+                f"Resolve it in {repo.src}, then re-run."
+            )
+        if attempt == retries:
+            reason = last_line(result.stderr)
+            config.record(kind, f"failed: pull, {reason}")
+            raise Failure(f"Pull failed: {reason}")
 
 
 def last_line(text: str) -> str:
@@ -180,7 +197,7 @@ def last_line(text: str) -> str:
 def update(config: Config, repo: Repo, background: bool) -> None:
     ui.step("Pulling other machines' changes")
     before = repo.git("rev-parse", "HEAD")
-    pull(config, repo, "update", "--autostash")
+    pull(config, repo, "update", "--autostash", retries=RETRIES if background else 0)
     ui.show(repo.git("rev-list", "--count", f"{before}..HEAD") or 0, "new commits")
 
     # chezmoi scripts can install apps and ask for sudo, so a background run applies files only.
@@ -241,3 +258,17 @@ def restore(config: Config, repo: Repo, names: list[str], host: str, yes: bool) 
 def known_hosts(config: Config, repo: Repo) -> list[str]:
     """Machines with lists in the repo. Assumes {host} is the last part of sync.lists."""
     return [p.name for p in sorted(repo.src.glob(config.lists.format(host="*"))) if p.is_dir()]
+
+
+def fix(config: Config, repo: Repo) -> None:
+    """Repairs what a failed run leaves behind: a half-done pull, commits not pushed, other
+    machines' commits not applied and restore scripts waiting. A real conflict still stops it,
+    because only you know which side to keep."""
+    if health.rebase_stuck(repo):
+        ui.step("Aborting a half-done pull")
+        run("git", "rebase", "--abort", cwd=repo.src)
+    sync(config, repo, None, yes=True, background=False)
+    ui.console.print()
+    update(config, repo, background=False)
+    if remaining := health.problems(config, repo):
+        raise Failure(f"Still needs attention: {'; '.join(remaining)}")

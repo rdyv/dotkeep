@@ -17,7 +17,7 @@ from rich.markup import escape
 from rich.prompt import Confirm
 from rich.syntax import Syntax
 
-from dotkeep import auto, config, doctor, plugins, ui
+from dotkeep import auto, config, doctor, health, plugins, ui
 from dotkeep import sync as flows
 from dotkeep.config import Config, ConfigError
 from dotkeep.repo import Repo, gpg_key, missing_tools, open_repo
@@ -191,7 +191,11 @@ def status() -> None:
     ]
     for kind in ("sync", "update", "auto"):
         last = escape(c.config.last(kind))
-        rows.append((f"last {kind}", f"[red]{last}[/]" if "failed" in last else last))
+        if health.open_failure(c.config, kind):
+            last = f"[red]{last}[/]"
+        elif "failed" in last:
+            last = f"[dim]{last}, fixed by a later run[/]"
+        rows.append((f"last {kind}", last))
     ui.console.print(ui.grid(rows), "")
 
     ui.step("Drift between $HOME and the repo")
@@ -213,6 +217,23 @@ def status() -> None:
         log = c.config.log.read_text().splitlines()
         for line in [line for line in log if any(k in line for k in keep)][-8:]:
             ui.console.print(f"  [dim]{escape(line)}[/]")
+
+    ui.console.print()
+    if problems := health.problems(c.config, repo):
+        ui.step("Needs attention")
+        for problem in problems:
+            ui.console.print(f"  [red]✗[/] {escape(problem)}")
+        ui.console.print("  Fix all: [cyan]dotkeep fix[/]")
+    else:
+        ui.ok("All good")
+
+
+@app.command(rich_help_panel=DAILY)
+def fix() -> None:
+    """Repair what a failed run left: push, pull, apply and run waiting scripts."""
+    c = load()
+    flows.fix(c.config, c.repo)
+    ui.ok("All good")
 
 
 @app.command("auto", rich_help_panel=DAILY)
@@ -443,6 +464,7 @@ def guide() -> None:
                 ("dotkeep sync --dry-run", "capture and show the changes, no commit"),
                 ("dotkeep update", "pull, apply, run chezmoi scripts"),
                 ("dotkeep status", "last runs, drift, ahead/behind, auto"),
+                ("dotkeep fix", "repair what a failed run left, in one go"),
                 ("dotkeep auto on|off", f"sync and update every {c.config.interval_hours}h"),
             ]
         )

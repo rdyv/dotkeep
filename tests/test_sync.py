@@ -247,3 +247,54 @@ def test_pull_conflict_names_the_file(machine: Machine, tmp_path: Path) -> None:
     assert result.returncode == 1
     assert "another machine changed dot_notes" in result.stderr
     assert not (machine.src / ".git/rebase-merge").exists()
+
+
+def test_fix_repairs_a_failed_run(machine: Machine) -> None:
+    assert machine.dotkeep("init").returncode == 0
+    assert "All good" in machine.dotkeep("status").stdout
+
+    url = str(machine.remote)
+    machine.git("remote", "set-url", "origin", url + "-gone")
+    watched = machine.home / ".config/git"
+    watched.mkdir(parents=True)
+    (watched / "config").write_text("[core]\n")
+    assert machine.dotkeep("sync", "--yes", "chore: left behind").returncode == 1
+    (machine.home / ".dotkeep/state/last-auto").write_text("2000-01-01 00:00  failed in sync\n")
+    machine.git("remote", "set-url", "origin", url)
+
+    status = machine.dotkeep("status").stdout
+    assert "commits not pushed" in status and "last sync" in status
+    assert "Fix all: dotkeep fix" in status
+
+    fixed = machine.dotkeep("fix")
+    assert fixed.returncode == 0, fixed.stdout + fixed.stderr
+    assert machine.remote_subject() == "chore: left behind"
+    status = machine.dotkeep("status").stdout
+    assert "All good" in status
+    assert "fixed by a later run" in status
+
+
+def test_background_pull_retries(machine: Machine, monkeypatch: pytest.MonkeyPatch) -> None:
+    from dotkeep import sync
+    from dotkeep.config import Config
+    from dotkeep.repo import Repo
+
+    results = iter([1, 1, 0])
+
+    def fake_run(*args: object, cwd: object = None) -> subprocess.CompletedProcess[str]:
+        code = next(results) if "pull" in args else 0
+        return subprocess.CompletedProcess(list(map(str, args)), code, "", "fatal: offline")
+
+    monkeypatch.setattr(sync, "run", fake_run)
+
+    def no_wait(seconds: float) -> None:
+        pass
+
+    monkeypatch.setattr(sync.time, "sleep", no_wait)
+    repo = Repo(src=machine.src, host="box", os="darwin", lists=".dotkeep/hosts/box")
+    config = Config(root=machine.home / ".dotkeep")
+    sync.pull(config, repo, "sync", retries=2)
+
+    results = iter([1, 1, 1])
+    with pytest.raises(sync.Failure, match="fatal: offline"):
+        sync.pull(config, repo, "sync", retries=2)
