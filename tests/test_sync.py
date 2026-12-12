@@ -217,3 +217,33 @@ def test_init_suggests_plugins(machine: Machine) -> None:
     assert result.returncode == 0
     assert "Enable them with: dotkeep plugin add" in result.stdout
     assert "brew" in result.stdout
+
+
+def test_pull_failure_says_why(machine: Machine) -> None:
+    assert machine.dotkeep("init").returncode == 0
+    machine.git("remote", "set-url", "origin", str(machine.remote) + "-gone")
+    result = machine.dotkeep("sync", "--yes")
+    assert result.returncode == 1
+    assert "Pull failed:" in result.stderr
+    assert "another machine" not in result.stderr
+    assert "failed: pull," in (machine.home / ".dotkeep/state/last-sync").read_text()
+
+
+def test_pull_conflict_names_the_file(machine: Machine, tmp_path: Path) -> None:
+    assert machine.dotkeep("init").returncode == 0
+    note = machine.home / ".notes"
+    note.write_text("first\n")
+    assert machine.dotkeep("add", str(note)).returncode == 0
+    assert machine.dotkeep("sync", "--yes").returncode == 0
+
+    other = tmp_path / "other"
+    machine.git("clone", "-q", str(machine.remote), str(other), cwd=tmp_path)
+    (other / "dot_notes").write_text("theirs\n")
+    machine.git("commit", "-q", "-am", "chore: theirs", cwd=other)
+    machine.git("push", "-q", cwd=other)
+
+    note.write_text("ours\n")
+    result = machine.dotkeep("sync", "--yes")
+    assert result.returncode == 1
+    assert "another machine changed dot_notes" in result.stderr
+    assert not (machine.src / ".git/rebase-merge").exists()

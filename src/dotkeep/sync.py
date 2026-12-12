@@ -133,19 +133,16 @@ def push(config: Config, repo: Repo) -> None:
     """Other machines push too, so rebase onto them first. Their lists live in their own
     folders, so a conflict means both machines changed the same tracked file."""
     before = repo.git("rev-parse", "@{u}")
-    if run("git", "pull", "--rebase", "-q", cwd=repo.src).returncode != 0:
-        run("git", "rebase", "--abort", cwd=repo.src)
-        config.record("sync", "failed: pull conflict")
-        raise Failure(
-            f"Pull failed: another machine changed the same file. Resolve it in {repo.src}."
-        )
+    pull(config, repo, "sync")
     after = repo.git("rev-parse", "@{u}")
     incoming = int(repo.git("rev-list", "--count", f"{before}..{after}") or 0)
     ahead = int(repo.git("rev-list", "--count", "@{u}..HEAD") or 0)
     if ahead:
-        if run("git", "push", "-q", cwd=repo.src).returncode != 0:
-            config.record("sync", "failed: push")
-            raise Failure("Push failed.")
+        pushed = run("git", "push", "-q", cwd=repo.src)
+        if pushed.returncode != 0:
+            reason = last_line(pushed.stderr)
+            config.record("sync", f"failed: push, {reason}")
+            raise Failure(f"Push failed: {reason}")
         head = repo.git("rev-parse", "--short", "HEAD")
         ui.ok(f"Pushed [bold]{head}[/]")
         config.record("sync", f"ok, pushed {head}")
@@ -156,13 +153,34 @@ def push(config: Config, repo: Repo) -> None:
         ui.note(f"{incoming} new commits from other machines. Run: dotkeep update")
 
 
+def pull(config: Config, repo: Repo, kind: str, *options: str) -> None:
+    """Rebases onto the remote. A failure names the conflicting files, or else says what git
+    said, such as a network or login error, so a background run's log shows the real cause."""
+    result = run("git", "pull", "--rebase", "-q", *options, cwd=repo.src)
+    if result.returncode == 0:
+        return
+    conflicts = lines(repo.git("diff", "--name-only", "--diff-filter=U"))
+    run("git", "rebase", "--abort", cwd=repo.src)
+    if conflicts:
+        config.record(kind, f"failed: pull conflict in {', '.join(conflicts)}")
+        raise Failure(
+            f"Pull failed: another machine changed {', '.join(conflicts)}. "
+            f"Resolve it in {repo.src}, then re-run."
+        )
+    reason = last_line(result.stderr)
+    config.record(kind, f"failed: pull, {reason}")
+    raise Failure(f"Pull failed: {reason}")
+
+
+def last_line(text: str) -> str:
+    """The last non-empty line of git's error output: the one that names the cause."""
+    return next(reversed(lines(text)), "no output from git")
+
+
 def update(config: Config, repo: Repo, background: bool) -> None:
     ui.step("Pulling other machines' changes")
     before = repo.git("rev-parse", "HEAD")
-    if run("git", "pull", "--rebase", "--autostash", "-q", cwd=repo.src).returncode != 0:
-        run("git", "rebase", "--abort", cwd=repo.src)
-        config.record("update", "failed: pull conflict")
-        raise Failure(f"Pull failed. Resolve it in {repo.src}, then re-run.")
+    pull(config, repo, "update", "--autostash")
     ui.show(repo.git("rev-list", "--count", f"{before}..HEAD") or 0, "new commits")
 
     # chezmoi scripts can install apps and ask for sudo, so a background run applies files only.
