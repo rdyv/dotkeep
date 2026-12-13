@@ -1,5 +1,6 @@
 # summary: Memories, rules, skills and commands of AI coding agents, and Claude MCP servers
 # any: claude codex gemini cursor cursor-agent copilot opencode amp windsurf kiro-cli code
+# setting: installed_skills  also back up skills the skills CLI installed, default false
 # Agents keep what they learn in plain files under $HOME. Only text files under 1 MB are added,
 # so a skill that ships an image or a cloned repo does not make the pre-commit hook block sync.
 
@@ -50,7 +51,32 @@ ignored() {
     $hit
 }
 
+# The skills CLI records each skill it installs, and its source, in a lock file. Unless
+# installed_skills is true, sync leaves those skills out and saves their sources instead, and
+# restore installs them again.
+INSTALLED=""
+installed() {
+    local rest="${1#*/skills/}"
+    [[ -n "$INSTALLED" && "$rest" != "$1" ]] && grep -qxF "${rest%%/*}" <<< "$INSTALLED"
+}
+
+save_skill_sources() {
+    local lock="${XDG_STATE_HOME:+$XDG_STATE_HOME/skills}"
+    lock="${lock:-$HOME/.agents}/.skill-lock.json"
+    [[ -f "$lock" ]] || return 0
+    step "Saving the sources of skills the skills CLI installed"
+    if ! command -v jq > /dev/null; then
+        note "Skipped, needs jq. The installed skills are backed up as files."
+        return 0
+    fi
+    INSTALLED="$(jq -r '.skills // {} | keys[]' "$lock")"
+    jq -S '{skills: (.skills // {} | map_values({source, sourceUrl, skillPath}))}' "$lock" \
+        > "$SRC/$LISTS/skills.json"
+    show "$(jq '.skills | length' "$SRC/$LISTS/skills.json")" "$LISTS/skills.json"
+}
+
 capture() {
+    [[ "${PLUGIN_INSTALLED_SKILLS:-false}" == true ]] || save_skill_sources
     step "Adding agent memories, rules and skills"
     local agent name base patterns pattern root file roots files managed count found=false
     if [[ -f "$SRC/.chezmoiignore" ]]; then
@@ -70,7 +96,8 @@ capture() {
                 roots+=("$root")
                 while IFS= read -r file; do
                     grep -qxF "$file" <<< "$managed" && continue
-                    if ! ignored "${file#"$HOME"/}" && text "$file"; then files+=("$file"); fi
+                    ignored "${file#"$HOME"/}" || installed "$file" || ! text "$file" && continue
+                    files+=("$file")
                 done < <(files_in "$root")
             done < <(compgen -G "$HOME/$base/$pattern" || true)
         done
@@ -106,9 +133,39 @@ capture_mcp() {
     show "$(jq length <<< "$now")" "$LISTS/claude-mcp.json.asc" encrypted
 }
 
-# The files come back with chezmoi apply. Servers already in ~/.claude.json win, so a restore
-# never overwrites a newer token.
+# The files come back with chezmoi apply.
 restore() {
+    restore_skills
+    restore_mcp
+}
+
+# Installs the saved skills that are missing, one skills add per source.
+restore_skills() {
+    local saved="$SRC/$LISTS/skills.json" source name skills count=0
+    [[ -f "$saved" ]] || return 0
+    step "Installing skills with the skills CLI"
+    if ! command -v npx > /dev/null || ! command -v jq > /dev/null; then
+        note "Skipped, needs npx and jq"
+        return 0
+    fi
+    while IFS= read -r source; do
+        skills=()
+        while IFS= read -r name; do
+            [[ -d "$HOME/.agents/skills/$name" ]] || skills+=(--skill "$name")
+        done < <(jq -r --arg source "$source" \
+            '.skills | to_entries[] | select(.value.sourceUrl == $source) | .key' "$saved")
+        (( ${#skills[@]} )) || continue
+        if npx -y skills add "$source" -g -y "${skills[@]}"; then
+            count=$(( count + ${#skills[@]} / 2 ))
+        else
+            note "Could not install the skills from $source"
+        fi
+    done < <(jq -r '[.skills[].sourceUrl] | unique[]' "$saved")
+    show "$count" "skills installed"
+}
+
+# Servers already in ~/.claude.json win, so a restore never overwrites a newer token.
+restore_mcp() {
     local saved="$SRC/$LISTS/claude-mcp.json.asc" config="$HOME/.claude.json" servers before merged
     [[ -f "$saved" ]] || return 0
     step "Adding missing Claude MCP servers to ~/.claude.json"

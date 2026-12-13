@@ -104,7 +104,9 @@ These ship with dotkeep and upgrade with it. All but `watch` can restore.
 - `watch`: new files in watched folders, not only the tracked ones
 - `agent-memories`: memories, rules, skills and commands of Claude Code, Codex, Gemini CLI,
   Cursor, GitHub Copilot, opencode, Amp, Windsurf, Kiro, Cline and Roo Code, and Claude Code MCP
-  servers, encrypted
+  servers, encrypted. Skills that the [skills](https://github.com/vercel-labs/skills) CLI
+  installed are saved as their sources, and `restore` installs them again. Set
+  `installed_skills = true` to back up their files too.
 - `brew`: Brewfile from Homebrew
 - `apt`: manually installed apt packages, on Debian and Ubuntu
 - `npm-global`: global npm packages

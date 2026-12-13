@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import shutil
 import tomllib
 from pathlib import Path
 
@@ -144,6 +146,44 @@ def test_agent_memories_adds_text_files_only(machine: Machine) -> None:
     assert not (claude / "skills/review/dot_git").exists()
     assert not (claude / "skills/synced").exists()
     assert (machine.src / "dot_gemini/GEMINI.md").exists()
+
+
+def test_agent_memories_saves_sources_of_installed_skills(machine: Machine) -> None:
+    assert machine.dotkeep("init").returncode == 0
+    machine.env.pop("XDG_STATE_HOME", None)
+    agents = machine.home / ".agents"
+    for name in ("mine", "installed"):
+        (agents / "skills" / name).mkdir(parents=True)
+        (agents / "skills" / name / "SKILL.md").write_text(f"# {name}\n")
+    source = {"source": "o/r", "sourceUrl": "o/r", "skillPath": "skills/installed/SKILL.md"}
+    lock = {"version": 3, "skills": {"installed": source | {"installedAt": "2026-01-01"}}}
+    (agents / ".skill-lock.json").write_text(json.dumps(lock))
+
+    ran = machine.dotkeep("plugin", "run", "agent-memories")
+    assert ran.returncode == 0, ran.stdout + ran.stderr
+    skills = machine.src / "dot_agents/skills"
+    assert (skills / "mine/SKILL.md").exists()
+    assert not (skills / "installed").exists()
+    [saved] = (machine.src / ".dotkeep/hosts").glob("*/skills.json")
+    assert json.loads(saved.read_text()) == {"skills": {"installed": source}}
+
+    npx = machine.home / "bin/npx"
+    npx.parent.mkdir()
+    npx.write_text(f'#!/bin/sh\necho "$@" > {machine.home}/npx-args\n')
+    npx.chmod(0o755)
+    machine.env["PATH"] = f"{npx.parent}:{machine.env['PATH']}"
+    shutil.rmtree(agents / "skills/installed")
+    restored = machine.dotkeep("restore", "agent-memories", "--yes")
+    assert restored.returncode == 0, restored.stdout + restored.stderr
+    args = (machine.home / "npx-args").read_text()
+    assert args == "-y skills add o/r -g -y --skill installed\n"
+    (agents / "skills/installed").mkdir()
+    (agents / "skills/installed/SKILL.md").write_text("# installed\n")
+
+    machine.configure("[plugins.agent-memories]\ninstalled_skills = true\n")
+    ran = machine.dotkeep("plugin", "run", "agent-memories")
+    assert ran.returncode == 0, ran.stdout + ran.stderr
+    assert (skills / "installed/SKILL.md").exists()
 
 
 def own_plugin(machine: Machine, name: str, body: str) -> None:
