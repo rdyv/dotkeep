@@ -26,6 +26,7 @@ src/dotkeep/
   sync.py        the sync, update, restore and fix flows
   health.py      what needs attention, for status and fix
   doctor.py      dotkeep doctor: every check in one list
+  keys.py        the SSH and GPG keys a new machine needs before it can clone and decrypt
   plugins.py     find, check and run plugins, save lists, and render what plugins print
   guard.py       what a plugin may change in the repo, and undoing what it may not
   auto.py        launchd and systemd schedule

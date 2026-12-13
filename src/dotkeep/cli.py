@@ -17,7 +17,7 @@ from rich.markup import escape
 from rich.prompt import Confirm, Prompt
 from rich.syntax import Syntax
 
-from dotkeep import auto, config, doctor, health, plugins, ui
+from dotkeep import auto, config, doctor, health, keys, plugins, ui
 from dotkeep import sync as flows
 from dotkeep.config import Config, ConfigError
 from dotkeep.repo import Repo, gpg_key, missing_tools, open_repo
@@ -122,8 +122,10 @@ def init(
 
 
 def clone(repo: str) -> None:
-    """chezmoi init --apply, with the terminal attached: the repo's scripts and templates can ask
-    questions. It restores ~/.dotkeep too, so the config and plugins arrive with the files."""
+    """chezmoi init, then apply, with the terminal attached: the repo's scripts and templates can
+    ask questions. Between the two, the SSH and GPG keys are put in place. A run that stopped for a
+    key picks up where it left off, because the clone is reused when its origin is the same repo.
+    Applying restores ~/.dotkeep too, so the config and plugins arrive with the files."""
     if missing := missing_tools():
         raise Failure(
             f"dotkeep needs {', '.join(missing)}. brew install rdyv/tap/dotkeep brings both."
@@ -132,13 +134,19 @@ def clone(repo: str) -> None:
         existing = open_repo(config.load())
     except ConfigError:
         existing = None
-    if existing is not None:
+    if existing is None:
+        keys.ensure_ssh(repo)
+        ui.step(f"Cloning {repo}")
+        if not passthrough("chezmoi", "init", repo):
+            raise Failure("chezmoi init failed. The output above says why.")
+    elif existing.git("remote", "get-url", "origin") != repo:
         raise Failure(
             f"chezmoi already has {tilde(existing.src)}. Run dotkeep init without a repo."
         )
-    ui.step(f"Cloning and applying {repo}")
-    if not passthrough("chezmoi", "init", "--apply", repo):
-        raise Failure("chezmoi init failed. The output above says why.")
+    keys.ensure_gpg()
+    ui.step("Applying to $HOME")
+    if not passthrough("chezmoi", "apply"):
+        raise Failure("chezmoi apply failed. The output above says why.")
 
 
 def set_up(c: Context, yes: bool) -> None:
@@ -564,11 +572,10 @@ def guide() -> None:
     p("[bold]SETUP A NEW MACHINE[/] [dim](macOS or Linux)[/]")
     setup = [
         (
-            "1. Copy the SSH and GPG private keys across by hand. Nothing decrypts without them.",
+            "1. Bring the SSH and GPG private keys, such as on a USB drive. init asks for them.",
             [
-                "ssh-add ~/.ssh/id_ed25519 && ssh -T git@github.com",
-                "gpg --import /path/to/secret-key.asc",
-                f"gpg --edit-key {key} trust quit   [dim]# choose 5, ultimate[/]",
+                f"gpg --export-secret-keys --armor {key} > secret-key.asc   [dim]# old machine[/]",
+                "cp ~/.ssh/id_ed25519 /Volumes/usb/   [dim]# old machine[/]",
             ],
         ),
         (

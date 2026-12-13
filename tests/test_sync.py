@@ -329,6 +329,27 @@ def test_init_with_repo_sets_up_a_new_machine(machine: Machine, tmp_path: Path) 
     assert (home / "installed").read_text() == "tool\n"
     assert "Auto on" in result.stdout
 
-    again = new.dotkeep("init", f"file://{machine.remote}")
-    assert again.returncode == 1
-    assert "already has" in again.stderr
+    other = new.dotkeep("init", f"file://{tmp_path}/other.git")
+    assert other.returncode == 1
+    assert "already has" in other.stderr
+
+
+def test_init_with_repo_stops_without_the_gpg_key(machine: Machine, tmp_path: Path) -> None:
+    """Nothing is applied without the key, and a second run picks up where the first stopped."""
+    (machine.src / ".chezmoi.toml.tmpl").write_text(
+        'encryption = "gpg"\n[gpg]\nrecipient = "0123456789ABCDEF0123456789ABCDEF01234567"\n'
+    )
+    (machine.src / "dot_hello").write_text("hello\n")
+    machine.git("add", ".")
+    machine.git("commit", "-q", "-m", "feat: hello")
+    machine.git("push", "-q")
+
+    home = tmp_path / "new"
+    (home / ".gnupg").mkdir(parents=True, mode=0o700)
+    env = machine.env | {"HOME": str(home), "GNUPGHOME": str(home / ".gnupg")}
+    new = Machine(home, env, home / ".local/share/chezmoi", machine.remote)
+    for _ in range(2):
+        result = new.dotkeep("init", f"file://{machine.remote}")
+        assert result.returncode == 1
+        assert "lacks the secret key 0123456789ABCDEF" in result.stderr
+        assert not (home / ".hello").exists()

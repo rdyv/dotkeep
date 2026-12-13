@@ -162,11 +162,12 @@ The log is `~/.dotkeep/logs/auto.log`. `dotkeep status` shows the last runs.
 
 ## New machine
 
-1. Copy your SSH and GPG private keys across by hand. Nothing decrypts without them.
+1. Bring your SSH and GPG private keys, such as on a USB drive. They are not in the repo, and
+   nothing decrypts without them. On the old machine:
 
    ```bash
-   ssh-add ~/.ssh/id_ed25519 && ssh -T git@github.com
-   gpg --import /path/to/secret-key.asc
+   gpg --export-secret-keys --armor <key> > /Volumes/usb/secret-key.asc
+   cp ~/.ssh/id_ed25519 /Volumes/usb/
    ```
 
 2. Install dotkeep. Homebrew brings chezmoi and gitleaks with it.
@@ -182,12 +183,18 @@ The log is `~/.dotkeep/logs/auto.log`. `dotkeep status` shows the last runs.
    ```
 
    With a repo, `init` does the whole setup:
-   - runs `chezmoi init --apply`, which restores your files and `~/.dotkeep`;
+   - checks that SSH can read the repo. If not, it loads your keys with `ssh-add`, or asks for
+     the key file and copies it to `~/.ssh`;
+   - clones the repo with `chezmoi init`;
+   - checks for the GPG key the repo encrypts with. If it is missing, it asks for the exported
+     secret key, imports it and trusts it;
+   - applies the repo, which restores your files and `~/.dotkeep`;
    - installs the pre-commit hook;
    - restores what another machine's lists record, after it shows the plan and asks once;
    - turns on background sync.
 
-   With several machines' lists it asks which one to install from. With uv or pipx,
+   With several machines' lists it asks which one to install from. If it stops, fix what it says
+   and run it again: it picks up where it stopped. With uv or pipx,
    [install chezmoi](https://chezmoi.io/install/) and gitleaks yourself first.
 
 `dotkeep help` prints these steps with your own repo URL and GPG key.
