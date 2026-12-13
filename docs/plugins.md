@@ -94,7 +94,7 @@ A plugin runs unattended in the background, so dotkeep checks what it does. When
   saved list and stops. That is far more often a broken tool than a machine where you uninstalled
   everything. If you did, delete the file.
 - **Real installs.** After `install()`, every item must show up in `list()`.
-- **Known settings.** A key in `[plugins.<name>]` that the plugin does not declare with
+- **Known settings.** A `plugins.<name>.<key>` setting that the plugin does not declare with
   `setting` gets a warning, so a typo does not go unnoticed.
 
 ## Built-in plugins
@@ -117,7 +117,7 @@ These ship with dotkeep and upgrade with it. All but `watch` can restore.
 - `editor-extensions`: extensions of VS Code style editors
 - `git-repos`: remotes and branches of your git checkouts
 
-Configure one in `[plugins.<name>]` of the config, instead of copying it. To change one
+Configure one with `plugins.<name>.<key>` in the config, instead of copying it. To change one
 completely, put a plugin with the same name in `~/.dotkeep/plugins`.
 
 ## Where plugins come from
@@ -160,7 +160,7 @@ The comment lines at the top describe the plugin:
 - `any`: commands of which the plugin needs at least one. With none installed, `sync` skips it.
 - `dotkeep init` offers each built-in plugin whose `requires` and `any` commands this machine
   has.
-- `setting`: a key the plugin reads from `[plugins.<name>]`, then a description. Repeat it for
+- `setting`: a key the plugin reads from `plugins.<name>.<key>`, then a description. Repeat it for
   each key. `dotkeep plugin show` and `dotkeep plugin add` show them.
 
 ### Variables
@@ -172,7 +172,7 @@ The comment lines at the top describe the plugin:
 | `HOST` | the machine name |
 | `OS` | `darwin` or `linux` |
 | `SKIP_ENCRYPTED` | `true` in a background run while the GPG key is locked |
-| `PLUGIN_<KEY>` | each setting in `[plugins.<name>]`, see [config.md](config.md#plugin-settings) |
+| `PLUGIN_<KEY>` | each `plugins.<name>.<key>` setting, see [config.md](config.md#plugin-settings) |
 
 dotkeep creates `$SRC/$LISTS` before it runs a plugin.
 

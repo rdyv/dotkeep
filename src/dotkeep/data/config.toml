@@ -18,7 +18,6 @@ interval_hours = 6
 # Plugins that run, in this order. See them all with: dotkeep plugin list
 enabled = ["watch"]
 
-# Settings for each plugin. dotkeep passes them as PLUGIN_<KEY> variables.
-[plugins.watch]
+# Settings for each plugin, as <plugin>.<key>. dotkeep passes them as PLUGIN_<KEY> variables.
 # Folders and globs whose new files sync tracks, not only the files tracked already.
-paths = ["~/.config/git"]
+watch.paths = ["~/.config/git"]

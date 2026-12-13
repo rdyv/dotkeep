@@ -63,7 +63,7 @@ class Config:
         return path.read_text().strip() if path.exists() else "never"
 
     def plugin_env(self, name: str) -> dict[str, str]:
-        """[plugins.<name>] settings as PLUGIN_<KEY> variables. Lists become one item per line."""
+        """plugins.<name>.<key> settings as PLUGIN_<KEY> variables, a list as one item per line."""
         env: dict[str, str] = {}
         for key, value in self.settings.get(name, {}).items():
             items: list[Any] = value if isinstance(value, list) else [value]  # pyright: ignore[reportUnknownVariableType]
@@ -98,7 +98,9 @@ def load(base: Path | None = None) -> Config:
     enabled = _strings(plugins.pop("enabled", defaults.plugins), "plugins.enabled")
     for name, value in plugins.items():
         if not isinstance(value, dict):
-            raise ConfigError(f"{path}: plugins.{name} must be a [plugins.{name}] table")
+            raise ConfigError(
+                f"{path}: plugins.{name} must hold settings, such as plugins.{name}.<key>"
+            )
     return Config(
         root=base,
         plugins=enabled,

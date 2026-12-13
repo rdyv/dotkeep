@@ -27,9 +27,9 @@ interval_hours = 6
 # Plugins that run, in this order. dotkeep plugin add and remove change this list.
 enabled = ["watch"]
 
-# Settings for one plugin. See them with: dotkeep plugin show <name>
-[plugins.watch]
-paths = ["~/.config/git"]
+# Settings for each plugin, as <plugin>.<key>. See them with: dotkeep plugin show <name>
+watch.paths = ["~/.config/git"]
+git-repos.root = "~/Developer"
 ```
 
 After you change `interval_hours`, run `dotkeep daemon on` again.
@@ -39,11 +39,11 @@ machines' folders that way.
 
 ## Plugin settings
 
-dotkeep passes each key in `[plugins.<name>]` to that plugin as a `PLUGIN_<KEY>` variable. The key
-is upper-cased, and dashes become underscores:
+dotkeep passes each `plugins.<name>.<key>` setting to that plugin as a `PLUGIN_<KEY>` variable.
+The key is upper-cased, and dashes become underscores:
 
-- a string stays as it is: `root = "~/code"` becomes `PLUGIN_ROOT=/home/you/code`;
-- a list becomes one item per line: `paths = ["a", "b"]` becomes `PLUGIN_PATHS=$'a\nb'`;
+- a string stays as it is: `git-repos.root = "~/code"` becomes `PLUGIN_ROOT=/home/you/code`;
+- a list becomes one item per line: `watch.paths = ["a", "b"]` becomes `PLUGIN_PATHS=$'a\nb'`;
 - `~/` at the start of a value becomes your home folder;
 - `true` and `false` become the words `true` and `false`.
 

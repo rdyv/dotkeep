@@ -304,4 +304,4 @@ def test_unknown_setting_is_reported(machine: Machine) -> None:
     assert machine.dotkeep("init").returncode == 0
     machine.configure('[plugins.git-repos]\nrooot = "~/code"\n')
     ran = machine.dotkeep("plugin", "run", "git-repos")
-    assert "[plugins.git-repos] rooot is not a setting of git-repos" in ran.stdout
+    assert "plugins.git-repos.rooot is not a setting of git-repos" in ran.stdout

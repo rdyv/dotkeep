@@ -6,7 +6,7 @@
 # and restore() instead.
 #
 # Variables: SRC is the chezmoi source, LISTS this machine's list folder inside it, HOST the
-# machine name and OS darwin or linux. Each key in [plugins.{name}] of the config arrives as
+# machine name and OS darwin or linux. Each plugins.{name}.<key> of the config arrives as
 # PLUGIN_<KEY>.
 # Helpers: step "title", show <count> <what>, note "warning". They print to stderr, so they
 # never end up in the list.

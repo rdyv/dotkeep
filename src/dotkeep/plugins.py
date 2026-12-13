@@ -188,7 +188,7 @@ def run(
     declared = {setting for setting, _ in plugin.settings}
     for key in config.settings.get(plugin.name, {}):
         if key not in declared:
-            ui.note(f"[plugins.{plugin.name}] {key} is not a setting of {plugin.name}")
+            ui.note(f"plugins.{plugin.name}.{key} is not a setting of {plugin.name}")
     before = guard.snapshot(repo.src)
     with tempfile.TemporaryDirectory() as tmp:
         items = Path(tmp) / "items"

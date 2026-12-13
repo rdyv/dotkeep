@@ -368,7 +368,7 @@ def plugin_add(names: Annotated[list[str], typer.Argument(help="Plugin names.")]
     ui.ok(f"Sync runs: {', '.join(enabled)}")
     for name in names:
         for setting, description in found[name].settings:
-            ui.note(f"{name} reads [plugins.{name}] {setting}: {description}")
+            ui.note(f"{name} reads plugins.{name}.{setting}: {description}")
 
 
 @plugin_app.command("remove")
@@ -399,7 +399,7 @@ def plugin_show(name: Annotated[str, typer.Argument()]) -> None:
     if plugin.any:
         rows.append(("any of", " ".join(plugin.any)))
     for setting, description in plugin.settings:
-        rows.append((f"[plugins.{name}] {setting}", escape(description)))
+        rows.append((f"plugins.{name}.{setting}", escape(description)))
     ui.console.print(ui.grid(rows), "")
     ui.console.print(Syntax(plugin.source.read_text(), "bash", theme="ansi_dark"))
 

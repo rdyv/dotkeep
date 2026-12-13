@@ -4,7 +4,7 @@
 capture() {
     step "Adding new files in watched paths"
     if [[ -z "${PLUGIN_PATHS-}" ]]; then
-        note "No paths set. Add them under [plugins.watch] in the dotkeep config."
+        note "No paths set. Set plugins.watch.paths in the dotkeep config."
         return
     fi
     local paths=() path
