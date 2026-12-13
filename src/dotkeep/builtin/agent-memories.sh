@@ -27,24 +27,58 @@ text() {
     (( $(wc -c < "$1") <= 1048576 )) && grep -Iq . "$1"
 }
 
+# Every file under a folder, or the file itself, without git checkouts, dependency folders and
+# .system, where Codex keeps the skills it ships and rewrites on update.
+files_in() {
+    find "$1" \( -name .git -o -name node_modules -o -name __pycache__ -o -name .system \) -prune \
+        -o -type f -print
+}
+
+# chezmoi add fails on a file inside an ignored folder, so ignored paths are left out first. A
+# pattern also covers everything under the path it matches, and ! patterns win, as in chezmoi.
+IGNORE=()
+ignored() {
+    local pattern hit=false
+    for pattern in "${IGNORE[@]}"; do
+        # shellcheck disable=SC2053
+        if [[ "$pattern" == '!'* ]]; then
+            [[ "$1" == ${pattern#!} || "$1" == ${pattern#!}/* ]] && return 1
+        elif [[ "$1" == $pattern || "$1" == $pattern/* ]]; then
+            hit=true
+        fi
+    done
+    $hit
+}
+
 capture() {
     step "Adding agent memories, rules and skills"
-    local agent name base patterns pattern root file files count found=false
+    local agent name base patterns pattern root file roots files managed count found=false
+    if [[ -f "$SRC/.chezmoiignore" ]]; then
+        while IFS= read -r pattern; do
+            IGNORE+=("$pattern")
+        done < <(chezmoi execute-template < "$SRC/.chezmoiignore" \
+            | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' | grep -v '^\(#\|$\)' || true)
+    fi
+    managed="$(chezmoi managed --include files --path-style absolute)"
     for agent in "${AGENTS[@]}"; do
         IFS='|' read -r name base patterns <<< "$agent"
         read -ra patterns <<< "$patterns"
+        roots=()
         files=()
         for pattern in "${patterns[@]}"; do
             while IFS= read -r root; do
+                roots+=("$root")
                 while IFS= read -r file; do
-                    if text "$file"; then files+=("$file"); fi
-                done < <(find "$root" \( -name .git -o -name node_modules -o -name __pycache__ \) \
-                    -prune -o -type f -print)
+                    grep -qxF "$file" <<< "$managed" && continue
+                    if ! ignored "${file#"$HOME"/}" && text "$file"; then files+=("$file"); fi
+                done < <(files_in "$root")
             done < <(compgen -G "$HOME/$base/$pattern" || true)
         done
-        (( ${#files[@]} )) || continue
-        chezmoi add "${files[@]}" 2> >(grep -v '^chezmoi: warning: ignoring' >&2)
-        count=$(chezmoi managed --include files "${files[@]}" | wc -l | tr -d ' ')
+        (( ${#roots[@]} )) || continue
+        if (( ${#files[@]} )); then
+            chezmoi add "${files[@]}" 2> >(grep -v '^chezmoi: warning: ignoring' >&2)
+        fi
+        count=$(chezmoi managed --include files "${roots[@]}" | wc -l | tr -d ' ')
         show "$count" "$name files"
         found=true
     done

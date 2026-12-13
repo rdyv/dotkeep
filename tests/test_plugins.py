@@ -126,6 +126,10 @@ def test_agent_memories_adds_text_files_only(machine: Machine) -> None:
     (skill / "SKILL.md").write_text("# Review\n")
     (skill / "logo.png").write_bytes(b"\x89PNG\x00\x00")
     (skill / ".git/config").write_text("[core]\n")
+    synced = machine.home / ".claude/skills/synced/remote"
+    synced.mkdir(parents=True)
+    (synced / "SKILL.md").write_text("# Remote\n")
+    (machine.src / ".chezmoiignore").write_text(".claude/skills/synced\n")
     (machine.home / ".gemini").mkdir()
     (machine.home / ".gemini/GEMINI.md").write_text("Answer briefly.\n")
 
@@ -138,6 +142,7 @@ def test_agent_memories_adds_text_files_only(machine: Machine) -> None:
     assert (claude / "skills/review/SKILL.md").exists()
     assert not (claude / "skills/review/logo.png").exists()
     assert not (claude / "skills/review/dot_git").exists()
+    assert not (claude / "skills/synced").exists()
     assert (machine.src / "dot_gemini/GEMINI.md").exists()
 
 
