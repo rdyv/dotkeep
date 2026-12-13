@@ -14,7 +14,7 @@ from typing import Annotated
 
 import typer
 from rich.markup import escape
-from rich.prompt import Confirm
+from rich.prompt import Confirm, Prompt
 from rich.syntax import Syntax
 
 from dotkeep import auto, config, doctor, health, plugins, ui
@@ -64,8 +64,19 @@ def root(ctx: typer.Context) -> None:
 
 
 @app.command(rich_help_panel=SETUP)
-def init() -> None:
+def init(
+    repo: Annotated[
+        str | None,
+        typer.Argument(
+            help="Your dotfiles repo. On a new machine: clone and apply it first, then restore "
+            "and turn on auto."
+        ),
+    ] = None,
+    yes: Annotated[bool, typer.Option("--yes", "-y", help="Restore without asking.")] = False,
+) -> None:
     """Install the pre-commit hook and write the config. Run once per machine."""
+    if repo:
+        clone(repo)
     c = load()
     if not c.repo.git("remote", "get-url", "origin"):
         raise Failure(f"{tilde(c.repo.src)} has no origin remote. Add one first.")
@@ -91,6 +102,9 @@ def init() -> None:
         ui.note("exists, kept")
     if shutil.which("gitleaks") is None:
         ui.note("Install gitleaks: the hook blocks every commit without it.")
+    if repo:
+        set_up(load(), yes)
+        return
 
     ui.console.print("\n[bold]Next[/]")
     ui.console.print(
@@ -105,6 +119,48 @@ def init() -> None:
             ]
         )
     )
+
+
+def clone(repo: str) -> None:
+    """chezmoi init --apply, with the terminal attached: the repo's scripts and templates can ask
+    questions. It restores ~/.dotkeep too, so the config and plugins arrive with the files."""
+    if missing := missing_tools():
+        raise Failure(
+            f"dotkeep needs {', '.join(missing)}. brew install rdyv/tap/dotkeep brings both."
+        )
+    try:
+        existing = open_repo(config.load())
+    except ConfigError:
+        existing = None
+    if existing is not None:
+        raise Failure(
+            f"chezmoi already has {tilde(existing.src)}. Run dotkeep init without a repo."
+        )
+    ui.step(f"Cloning and applying {repo}")
+    if not passthrough("chezmoi", "init", "--apply", repo):
+        raise Failure("chezmoi init failed. The output above says why.")
+
+
+def set_up(c: Context, yes: bool) -> None:
+    """The rest of a new machine: install what another machine's lists record, then sync in the
+    background. A failed restore still turns auto on, and dotkeep restore can run again."""
+    hosts = flows.known_hosts(c.config, c.repo)
+    if c.repo.host in hosts or len(hosts) == 1:
+        host = c.repo.host if c.repo.host in hosts else hosts[0]
+    elif hosts and sys.stdin.isatty():
+        host = Prompt.ask("Install from which machine's lists?", choices=hosts, console=ui.console)
+    else:
+        host = ""
+    ui.console.print()
+    if host:
+        try:
+            flows.restore(c.config, c.repo, [], host, yes)
+        except Failure as error:
+            ui.fail(str(error))
+    else:
+        ui.note("No lists to restore from. Later: dotkeep restore --from HOST")
+    auto.turn_on(c.config)
+    ui.ok(f"Auto on: sync and update at login and every {c.config.interval_hours}h")
 
 
 def suggest_plugins(settings: Config) -> None:
@@ -516,16 +572,12 @@ def guide() -> None:
             ],
         ),
         (
-            "2. Install chezmoi and dotkeep, and apply your repo. This restores the config too.",
-            [
-                'sh -c "$(curl -fsLS get.chezmoi.io)" -- -b ~/.local/bin init --apply '
-                + escape(repo_url),
-                "uv tool install dotkeep",
-            ],
+            "2. Install dotkeep, which brings chezmoi and gitleaks.",
+            ["brew install rdyv/tap/dotkeep"],
         ),
         (
-            "3. Install the hook, install what the lists record, then sync in the background.",
-            ["dotkeep init", "dotkeep restore [--from HOST]", "dotkeep auto on"],
+            "3. Clone and apply the repo, install its lists, and sync in the background.",
+            [f"dotkeep init {escape(repo_url)}"],
         ),
     ]
     for title, commands in setup:

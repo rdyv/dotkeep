@@ -66,7 +66,8 @@ guessing. When a run fails, you get a notification, and `dotkeep fix` repairs it
 brew install rdyv/tap/dotkeep
 ```
 
-Or `uv tool install dotkeep`, or `pipx install dotkeep`.
+Homebrew brings chezmoi and gitleaks too. With `uv tool install dotkeep` or
+`pipx install dotkeep`, install those two yourself.
 
 ## Quick start
 
@@ -79,13 +80,20 @@ dotkeep auto on    # keep doing it in the background
 You need a chezmoi repo with a private remote. [Getting started](docs/guide.md#getting-started)
 sets one up in a minute.
 
+On a new machine, one command clones and applies your repo, reinstalls what the old machine had,
+and turns on background sync:
+
+```bash
+dotkeep init git@github.com:you/dotfiles.git
+```
+
 ## Every day
 
 ```bash
 dotkeep sync       # capture drift, commit, pull --rebase, push
 dotkeep status     # last runs, drift, and what needs attention
 dotkeep fix        # repair what a failed run left
-dotkeep restore    # install what your lists record, on a new machine
+dotkeep restore    # install what your lists record again
 ```
 
 ## Docs

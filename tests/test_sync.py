@@ -298,3 +298,37 @@ def test_background_pull_retries(machine: Machine, monkeypatch: pytest.MonkeyPat
     results = iter([1, 1, 1])
     with pytest.raises(sync.Failure, match="fatal: offline"):
         sync.pull(config, repo, "sync", retries=2)
+
+
+def test_init_with_repo_sets_up_a_new_machine(machine: Machine, tmp_path: Path) -> None:
+    assert machine.dotkeep("init").returncode == 0
+    (machine.home / ".hello").write_text("hello\n")
+    assert machine.dotkeep("add", str(machine.home / ".hello")).returncode == 0
+    assert machine.dotkeep("plugin", "new", "fake").returncode == 0
+    plugin = machine.home / ".dotkeep/plugins/fake.sh"
+    plugin.write_text(
+        '# summary: fake\nlist() {\n    cat "$HOME/installed" 2>/dev/null || true\n}\n'
+        'install() {\n    printf \'%s\\n\' "$@" >> "$HOME/installed"\n}\n'
+    )
+    (machine.home / "installed").write_text("tool\n")
+    assert machine.dotkeep("sync", "--yes").returncode == 0
+
+    stubs = tmp_path / "stubs"
+    stubs.mkdir()
+    for tool in ("launchctl", "systemctl"):
+        (stubs / tool).write_text("#!/bin/sh\nexit 0\n")
+        (stubs / tool).chmod(0o755)
+    home = tmp_path / "new"
+    home.mkdir()
+    env = machine.env | {"HOME": str(home), "PATH": f"{stubs}{os.pathsep}{machine.env['PATH']}"}
+    new = Machine(home, env, home / ".local/share/chezmoi", machine.remote)
+    result = new.dotkeep("init", f"file://{machine.remote}", "--yes")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (home / ".hello").read_text() == "hello\n"
+    assert new.git("config", "core.hooksPath") == ".githooks"
+    assert (home / "installed").read_text() == "tool\n"
+    assert "Auto on" in result.stdout
+
+    again = new.dotkeep("init", f"file://{machine.remote}")
+    assert again.returncode == 1
+    assert "already has" in again.stderr

@@ -119,7 +119,7 @@ pushed.
 ### Setup
 
 ```bash
-dotkeep init                   # pre-commit hook and config, once per machine
+dotkeep init [REPO]            # hook and config, once per machine. REPO sets up a new one
 dotkeep doctor                 # check tools, repo, hook, config and plugins
 dotkeep restore [--from HOST]  # install what the lists record
 dotkeep config [--edit]        # show or edit ~/.dotkeep/config.toml
@@ -169,20 +169,26 @@ The log is `~/.dotkeep/logs/auto.log`. `dotkeep status` shows the last runs.
    gpg --import /path/to/secret-key.asc
    ```
 
-2. Install chezmoi and dotkeep, and apply your repo. This restores your files and `~/.dotkeep`.
+2. Install dotkeep. Homebrew brings chezmoi and gitleaks with it.
 
    ```bash
    brew install rdyv/tap/dotkeep
-   chezmoi init --apply git@github.com:<you>/dotfiles.git
    ```
 
-3. Install the hook, install what your lists record, and turn on background sync.
+3. Set up the machine from your repo.
 
    ```bash
-   dotkeep init
-   dotkeep restore --from <old-host>
-   dotkeep auto on
+   dotkeep init git@github.com:<you>/dotfiles.git
    ```
+
+   With a repo, `init` does the whole setup:
+   - runs `chezmoi init --apply`, which restores your files and `~/.dotkeep`;
+   - installs the pre-commit hook;
+   - restores what another machine's lists record, after it shows the plan and asks once;
+   - turns on background sync.
+
+   With several machines' lists it asks which one to install from. With uv or pipx,
+   [install chezmoi](https://chezmoi.io/install/) and gitleaks yourself first.
 
 `dotkeep help` prints these steps with your own repo URL and GPG key.
 
