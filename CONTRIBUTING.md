@@ -29,7 +29,7 @@ src/dotkeep/
   keys.py        the SSH and GPG keys a new machine needs before it can clone and decrypt
   plugins.py     find, check and run plugins, save lists, and render what plugins print
   guard.py       what a plugin may change in the repo, and undoing what it may not
-  auto.py        launchd and systemd schedule
+  daemon.py      launchd and systemd schedule
   shell.py       subprocess helpers, paths, and Failure
   ui.py          terminal output, built with Rich
   builtin/       plugins that ship with dotkeep

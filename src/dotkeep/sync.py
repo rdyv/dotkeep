@@ -42,7 +42,7 @@ def sync(
     track_settings(config)
     if not plugins.run_enabled(config, repo, skip_encrypted):
         config.record("sync", "failed: plugin")
-        raise Failure("Fix the plugin, or remove it from sync.plugins.")
+        raise Failure("Fix the plugin, or remove it from plugins.enabled.")
 
     changes = repo.status()
     ui.console.print()
@@ -112,7 +112,7 @@ def untracked_templates(repo: Repo) -> str:
 
 
 def ask_message(config: Config, repo: Repo, yes: bool) -> str:
-    default = config.message.format(host=repo.host, date=date.today())
+    default = config.commit_message.format(host=repo.host, date=date.today())
     if yes:
         return default
     if not sys.stdin.isatty():

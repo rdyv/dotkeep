@@ -14,7 +14,7 @@ ROOT = Path(__file__).parent.parent
 
 
 def enabled(machine: Machine) -> list[str]:
-    return tomllib.loads(machine.config.read_text())["sync"]["plugins"]
+    return tomllib.loads(machine.config.read_text())["plugins"]["enabled"]
 
 
 def test_add_and_remove(machine: Machine) -> None:
@@ -24,7 +24,7 @@ def test_add_and_remove(machine: Machine) -> None:
 
     assert machine.dotkeep("plugin", "add", "npm-global", "apt").returncode == 0
     assert enabled(machine) == ["watch", "npm-global", "apt"]
-    assert "# Plugins run in this order" in machine.config.read_text()
+    assert "# Plugins that run, in this order" in machine.config.read_text()
     assert machine.dotkeep("plugin", "add", "nope").returncode == 1
 
     assert machine.dotkeep("plugin", "remove", "apt").returncode == 0
@@ -93,11 +93,19 @@ def test_plugin_without_functions_fails(machine: Machine) -> None:
 
 def test_unknown_plugin_in_config_stops_sync(machine: Machine) -> None:
     assert machine.dotkeep("init").returncode == 0
-    text = machine.config.read_text().replace('plugins = ["watch"]', 'plugins = ["watch", "gone"]')
+    text = machine.config.read_text().replace('enabled = ["watch"]', 'enabled = ["watch", "gone"]')
     machine.config.write_text(text)
     result = machine.dotkeep("sync", "--yes")
     assert result.returncode == 1
     assert "Unknown plugins" in result.stderr and "gone" in result.stderr
+
+
+def test_old_config_keys_name_the_new_ones(machine: Machine) -> None:
+    assert machine.dotkeep("init").returncode == 0
+    machine.configure("[auto]\ninterval_hours = 6\n")
+    result = machine.dotkeep("sync", "--yes")
+    assert result.returncode == 1
+    assert "auto is now daemon" in result.stderr
 
 
 def test_builtins_are_documented(tmp_path: Path) -> None:

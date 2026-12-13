@@ -32,7 +32,7 @@ from dotkeep.repo import Repo
 from dotkeep.shell import run as run_command
 
 MARK = "\x1e"
-NAME = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+NAME = re.compile(r"^(?!enabled$)[a-z0-9][a-z0-9-]*$")
 BUILTIN = files("dotkeep") / "builtin"
 ACTION = re.compile(r"^(list|install|capture|restore)\s*\(\)", re.MULTILINE)
 # A capture or list that takes longer is stuck, most often on a prompt nobody can answer.

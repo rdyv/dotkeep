@@ -1,10 +1,10 @@
-"""dotkeep doctor: every check that sync, update and auto rely on, in one list."""
+"""dotkeep doctor: every check that sync, update and daemon rely on, in one list."""
 
 from __future__ import annotations
 
 import shutil
 
-from dotkeep import auto, config, plugins, ui
+from dotkeep import config, daemon, plugins, ui
 from dotkeep.config import Config, ConfigError
 from dotkeep.repo import Repo, open_repo
 from dotkeep.shell import tilde
@@ -55,7 +55,7 @@ def run() -> bool:
     for name in settings.plugins:
         plugin = found.get(name)
         if plugin is None:
-            check(False, name, "unknown, remove it from sync.plugins")
+            check(False, name, "unknown, remove it from plugins.enabled")
         elif problem := plugins.check(plugin):
             check(False, name, problem)
         elif plugin.missing:
@@ -66,7 +66,9 @@ def run() -> bool:
     ui.step("Background")
     every = settings.interval_hours
     check(
-        True if auto.enabled() else None, "auto", f"on, every {every}h" if auto.enabled() else "off"
+        True if daemon.enabled() else None,
+        "daemon",
+        f"on, every {every}h" if daemon.enabled() else "off",
     )
     if repo.has_encrypted():
         unlocked = repo.gpg_unlocked()

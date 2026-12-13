@@ -17,7 +17,7 @@ from rich.markup import escape
 from rich.prompt import Confirm, Prompt
 from rich.syntax import Syntax
 
-from dotkeep import auto, config, doctor, health, keys, plugins, ui
+from dotkeep import config, daemon, doctor, health, keys, plugins, ui
 from dotkeep import sync as flows
 from dotkeep.config import Config, ConfigError
 from dotkeep.repo import Repo, gpg_key, missing_tools, open_repo
@@ -58,7 +58,8 @@ def load() -> Context:
 
 @app.callback(invoke_without_command=True)
 def root(ctx: typer.Context) -> None:
-    """Keep a chezmoi repo in step with the machine, on macOS and Linux."""
+    """Back up this machine's config to Git, and restore it on another machine,
+    on macOS and Linux."""
     if ctx.invoked_subcommand is None:
         guide()
 
@@ -69,7 +70,7 @@ def init(
         str | None,
         typer.Argument(
             help="Your dotfiles repo. On a new machine: clone and apply it first, then restore "
-            "and turn on auto."
+            "and turn on the daemon."
         ),
     ] = None,
     yes: Annotated[bool, typer.Option("--yes", "-y", help="Restore without asking.")] = False,
@@ -115,7 +116,7 @@ def init(
                 ("dotkeep doctor", "check the setup"),
                 ("dotkeep sync --dry-run", "see what sync would commit"),
                 ("dotkeep sync", "capture, commit and push"),
-                ("dotkeep auto on", "do it in the background"),
+                ("dotkeep daemon on", "do it in the background"),
             ]
         )
     )
@@ -151,7 +152,7 @@ def clone(repo: str) -> None:
 
 def set_up(c: Context, yes: bool) -> None:
     """The rest of a new machine: install what another machine's lists record, then sync in the
-    background. A failed restore still turns auto on, and dotkeep restore can run again."""
+    background. A failed restore still turns the daemon on, and dotkeep restore can run again."""
     hosts = flows.known_hosts(c.config, c.repo)
     if c.repo.host in hosts or len(hosts) == 1:
         host = c.repo.host if c.repo.host in hosts else hosts[0]
@@ -167,8 +168,8 @@ def set_up(c: Context, yes: bool) -> None:
             ui.fail(str(error))
     else:
         ui.note("No lists to restore from. Later: dotkeep restore --from HOST")
-    auto.turn_on(c.config)
-    ui.ok(f"Auto on: sync and update at login and every {c.config.interval_hours}h")
+    daemon.turn_on(c.config)
+    ui.ok(f"Daemon on: sync and update at login and every {c.config.interval_hours}h")
 
 
 def suggest_plugins(settings: Config) -> None:
@@ -233,7 +234,7 @@ def update(background: Annotated[bool, typer.Option(hidden=True)] = False) -> No
 
 @app.command(rich_help_panel=DAILY)
 def status() -> None:
-    """Last runs, drift, ahead and behind, and whether auto is on."""
+    """Last runs, drift, ahead and behind, and whether the daemon is on."""
     c = load()
     repo = c.repo
     ui.step(f"dotkeep on {repo.host} ({repo.os} {os.uname().machine})")
@@ -247,13 +248,13 @@ def status() -> None:
         ("lists", repo.lists + ("" if (repo.src / repo.lists).is_dir() else " [dim](none yet)[/]")),
         ("plugins", ", ".join(c.config.plugins) or "[dim]none[/]"),
         (
-            "auto",
+            "daemon",
             f"[green]on[/], at login and every {c.config.interval_hours}h"
-            if auto.enabled()
-            else "[yellow]off[/], turn on with: dotkeep auto on",
+            if daemon.enabled()
+            else "[yellow]off[/], turn on with: dotkeep daemon on",
         ),
     ]
-    for kind in ("sync", "update", "auto"):
+    for kind in ("sync", "update", "daemon"):
         last = escape(c.config.last(kind))
         if health.open_failure(c.config, kind):
             last = f"[red]{last}[/]"
@@ -300,23 +301,23 @@ def fix() -> None:
     ui.ok("All good")
 
 
-@app.command("auto", rich_help_panel=DAILY)
-def auto_command(
+@app.command("daemon", rich_help_panel=DAILY)
+def daemon_command(
     action: Annotated[str, typer.Argument(help="on or off.", metavar="on|off")],
 ) -> None:
     """Sync and update at login and on an interval, in the background."""
     c = load()
     if action == "on":
-        auto.turn_on(c.config)
+        daemon.turn_on(c.config)
         every = c.config.interval_hours
-        ui.ok(f"Auto on: sync and update at login and every {every}h. Check: dotkeep status")
+        ui.ok(f"Daemon on: sync and update at login and every {every}h. Check: dotkeep status")
     elif action == "off":
-        auto.turn_off()
-        ui.ok("Auto off")
+        daemon.turn_off()
+        ui.ok("Daemon off")
     elif action == "run":
-        auto.run_scheduled(c.config, c.repo.src)
+        daemon.run_scheduled(c.config, c.repo.src)
     else:
-        raise Failure("usage: dotkeep auto on|off")
+        raise Failure("usage: dotkeep daemon on|off")
 
 
 @app.command("config", rich_help_panel=SETUP)
@@ -411,7 +412,7 @@ def plugin_new(
     """Write your own plugin from a template, and enable it."""
     c = load()
     if not plugins.NAME.match(name):
-        raise Failure("Use lowercase letters, digits and dashes for the name.")
+        raise Failure("Use lowercase letters, digits and dashes for the name, and not enabled.")
     if (c.config.plugin_dir / f"{name}.sh").exists():
         raise Failure(f"{tilde(c.config.plugin_dir / f'{name}.sh')} already exists.")
     path = plugins.create(c.config, name, summary or f"What {name} captures")
@@ -522,7 +523,8 @@ def guide() -> None:
     key = key or "<gpg key id>"
     p = ui.console.print
 
-    p(f"[bold]dotkeep[/] {VERSION} [dim]| keep a chezmoi repo in step with the machine[/]\n")
+    p(f"[bold]dotkeep[/] {VERSION}")
+    p("[dim]Back up this machine's config to Git, and restore it on another machine[/]\n")
     p(
         ui.grid(
             [
@@ -572,9 +574,9 @@ def guide() -> None:
                 ('dotkeep sync ["msg"] [-y]', "capture drift, commit, pull --rebase, push"),
                 ("dotkeep sync --dry-run", "capture and show the changes, no commit"),
                 ("dotkeep update", "pull, apply, run chezmoi scripts"),
-                ("dotkeep status", "last runs, drift, ahead/behind, auto"),
+                ("dotkeep status", "last runs, drift, ahead/behind, daemon"),
                 ("dotkeep fix", "repair what a failed run left, in one go"),
-                ("dotkeep auto on|off", f"sync and update every {c.config.interval_hours}h"),
+                ("dotkeep daemon on|off", f"sync and update every {c.config.interval_hours}h"),
             ]
         )
     )

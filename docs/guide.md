@@ -56,7 +56,7 @@ run `dotkeep init` once on every machine.
 ```bash
 dotkeep sync --dry-run     # see what would be committed
 dotkeep sync               # capture, commit, pull --rebase, push
-dotkeep auto on            # do it at login and every 6 hours
+dotkeep daemon on          # do it at login and every 6 hours
 ```
 
 ### How it works
@@ -110,7 +110,7 @@ dotkeep sync --dry-run         # capture and show the changes, no commit
 dotkeep update                 # pull, apply, run chezmoi scripts
 dotkeep status                 # last runs, drift, ahead and behind, and what needs attention
 dotkeep fix                    # repair what a failed run left, in one go
-dotkeep auto on|off            # sync and update at login and every 6 hours
+dotkeep daemon on|off          # sync and update at login and every 6 hours
 ```
 
 On one machine, `sync` is all you need. Run `update` on a new machine, or when another machine
@@ -148,17 +148,17 @@ dotkeep plugin run <name>      # run one alone, without committing
 
 ### Background runs
 
-`dotkeep auto on` installs a launchd agent on macOS, or a systemd user timer on Linux. It runs
-`sync`, then `update`, at login and every `auto.interval_hours`.
+`dotkeep daemon on` installs a launchd agent on macOS, or a systemd user timer on Linux. It runs
+`sync`, then `update`, at login and every `daemon.interval_hours`.
 
-- It records the PATH of the shell that ran `auto on`, so background runs find the same tools.
-  Run `auto on` again after you change your PATH.
+- It records the PATH of the shell that ran `daemon on`, so background runs find the same tools.
+  Run `daemon on` again after you change your PATH.
 - It skips chezmoi scripts, because they can install apps or ask for sudo.
 - It skips encrypted files while the GPG key is locked, so it never prompts.
 - It retries a failed pull or push twice, 30 seconds apart.
 - A run that still fails sends a notification with the reason. Run `dotkeep fix`.
 
-The log is `~/.dotkeep/logs/auto.log`. `dotkeep status` shows the last runs.
+The log is `~/.dotkeep/logs/daemon.log`. `dotkeep status` shows the last runs.
 
 ## New machine
 
@@ -253,7 +253,7 @@ Start with `dotkeep status`. It ends with what needs attention.
   `gitleaks:allow` comment.
 - **Non-interactive, re-run with --yes.** `sync` asks for a commit message only on a terminal.
 - **Plugin failed.** Run it alone with `dotkeep plugin run <name>` to see its output.
-- **Unknown plugins in config.toml.** A name in `sync.plugins` does not exist. Check
+- **Unknown plugins in config.toml.** A name in `plugins.enabled` does not exist. Check
   `dotkeep plugin list`.
 - **No lists for this host.** `restore` reads this machine's lists. Name another machine with
   `--from`. The error lists the machines that have lists.
@@ -266,6 +266,6 @@ Start with `dotkeep status`. It ends with what needs attention.
 
 ### Background runs
 
-`dotkeep status` shows the last runs, and the full log is `~/.dotkeep/logs/auto.log`. If a
+`dotkeep status` shows the last runs, and the full log is `~/.dotkeep/logs/daemon.log`. If a
 background run records different lists than a run by hand, its PATH differs from your shell's.
-Run `dotkeep auto on` again from your usual shell.
+Run `dotkeep daemon on` again from your usual shell.

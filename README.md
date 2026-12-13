@@ -22,9 +22,9 @@ None of it is in your dotfiles repo. chezmoi only re-adds files it already track
 idea what you installed. You find out on the next laptop, where your agent has forgotten
 everything.
 
-dotkeep picks all of it up, commits it and pushes it to your private repo. With `auto` on, it runs
-at login and every 6 hours, and pulls in what your other machines pushed. A memory saved on your
-work laptop shows up on your home machine the same day.
+dotkeep picks all of it up, commits it and pushes it to your private repo. With the daemon on, it
+runs at login and every 6 hours, and pulls in what your other machines pushed. A memory saved on
+your work laptop shows up on your home machine the same day.
 
 ## What it keeps
 
@@ -74,7 +74,7 @@ Homebrew brings chezmoi and gitleaks too. With `uv tool install dotkeep` or
 ```bash
 dotkeep init       # pre-commit hook, config, and plugins for the tools you have
 dotkeep sync       # capture, commit, push
-dotkeep auto on    # keep doing it in the background
+dotkeep daemon on  # keep doing it in the background
 ```
 
 You need a chezmoi repo with a private remote. [Getting started](docs/guide.md#getting-started)

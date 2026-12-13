@@ -21,7 +21,7 @@ FROM_PYDANTIC = {
 FORMULA = """class Dotkeep < Formula
   include Language::Python::Virtualenv
 
-  desc "Keep a chezmoi repo in step with your machine"
+  desc "Back up this machine's config to Git, and restore it on another machine"
   homepage "https://github.com/rdyv/dotkeep"
   url "{url}"
   sha256 "{sha256}"

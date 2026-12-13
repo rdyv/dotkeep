@@ -16,6 +16,8 @@ from dotkeep.shell import HOME, expand
 
 Settings = dict[str, Any]
 
+MOVED = {"sync.plugins": "plugins.enabled", "sync.message": "sync.commit_message", "auto": "daemon"}
+
 
 class ConfigError(Exception):
     pass
@@ -26,7 +28,7 @@ class Config:
     root: Path
     plugins: list[str] = field(default_factory=lambda: ["watch"])
     lists: str = ".dotkeep/hosts/{host}"
-    message: str = "chore: sync {host} {date}"
+    commit_message: str = "chore: sync {host} {date}"
     host: str = ""
     interval_hours: int = 6
     settings: dict[str, Settings] = field(default_factory=lambda: {})
@@ -45,7 +47,7 @@ class Config:
 
     @property
     def log(self) -> Path:
-        return self.root / "logs" / "auto.log"
+        return self.root / "logs" / "daemon.log"
 
     @property
     def tracked(self) -> list[Path]:
@@ -53,7 +55,7 @@ class Config:
         return [p for p in (self.file, self.plugin_dir) if p.exists()]
 
     def record(self, kind: str, message: str) -> None:
-        """Remembers how the last sync, update or auto run ended, for dotkeep status."""
+        """Remembers how the last sync, update or daemon run ended, for dotkeep status."""
         self.state_dir.mkdir(parents=True, exist_ok=True)
         stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
         (self.state_dir / f"last-{kind}").write_text(f"{stamp}  {message}\n")
@@ -91,17 +93,26 @@ def load(base: Path | None = None) -> Config:
         data = tomllib.loads(path.read_text())
     except tomllib.TOMLDecodeError as error:
         raise ConfigError(f"{path}: {error}") from None
+    for old, new in MOVED.items():
+        table, _, key = old.rpartition(".")
+        if key in (data.get(table, {}) if table else data):
+            raise ConfigError(f"{path}: {old} is now {new}")
     sync: Settings = data.get("sync", {})
-    auto: Settings = data.get("auto", {})
+    daemon: Settings = data.get("daemon", {})
+    plugins: Settings = dict(data.get("plugins", {}))
     defaults = Config(root=base)
+    enabled = _strings(plugins.pop("enabled", defaults.plugins), "plugins.enabled")
+    for name, value in plugins.items():
+        if not isinstance(value, dict):
+            raise ConfigError(f"{path}: plugins.{name} must be a [plugins.{name}] table")
     return Config(
         root=base,
-        plugins=_strings(sync.get("plugins", defaults.plugins), "sync.plugins"),
+        plugins=enabled,
         lists=str(sync.get("lists", defaults.lists)),
-        message=str(sync.get("message", defaults.message)),
+        commit_message=str(sync.get("commit_message", defaults.commit_message)),
         host=str(data.get("host", "")),
-        interval_hours=int(auto.get("interval_hours", defaults.interval_hours)),
-        settings=dict(data.get("plugins", {})),
+        interval_hours=int(daemon.get("interval_hours", defaults.interval_hours)),
+        settings=plugins,
     )
 
 
@@ -121,9 +132,8 @@ def create(config: Config) -> bool:
 
 
 def set_plugins(config: Config, names: list[str]) -> None:
-    """Rewrites sync.plugins and keeps the rest of the file, comments included."""
+    """Rewrites plugins.enabled and keeps the rest of the file, comments included."""
     create(config)
     document = tomlkit.parse(config.file.read_text())
-    sync = document.setdefault("sync", tomlkit.table())
-    sync["plugins"] = names
+    document.setdefault("plugins", tomlkit.table())["enabled"] = names
     config.file.write_text(tomlkit.dumps(document))  # pyright: ignore[reportUnknownMemberType]

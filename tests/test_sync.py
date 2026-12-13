@@ -1,4 +1,4 @@
-"""sync, update, restore and auto end to end, and the checks that make unattended commits
+"""sync, update, restore and the daemon end to end, and the checks that make unattended commits
 safe."""
 
 from __future__ import annotations
@@ -42,7 +42,7 @@ def test_sync_end_to_end(machine: Machine) -> None:
 def test_default_message_uses_config(machine: Machine) -> None:
     assert machine.dotkeep("init").returncode == 0
     text = machine.config.read_text().replace(
-        'message = "chore: sync {host} {date}"', 'message = "backup from {host}"'
+        'commit_message = "chore: sync {host} {date}"', 'commit_message = "backup from {host}"'
     )
     machine.config.write_text(text.replace('host = ""', 'host = "box"'))
     assert machine.dotkeep("sync", "--yes").returncode == 0
@@ -108,7 +108,7 @@ def test_dry_run_commits_nothing(machine: Machine) -> None:
     (watched / "config").write_text("[core]\n")
     machine.config.parent.mkdir()
     machine.config.write_text(
-        '[sync]\nplugins = ["watch"]\n[plugins.watch]\npaths = ["~/.config/git"]\n'
+        '[plugins]\nenabled = ["watch"]\n[plugins.watch]\npaths = ["~/.config/git"]\n'
     )
 
     result = machine.dotkeep("sync", "--dry-run")
@@ -132,18 +132,18 @@ def test_update_applies_other_machines_changes(machine: Machine, tmp_path: Path)
     assert "ok" in (machine.home / ".dotkeep/state/last-update").read_text()
 
 
-def test_auto_run_logs_and_records(machine: Machine) -> None:
+def test_daemon_run_logs_and_records(machine: Machine) -> None:
     assert machine.dotkeep("init").returncode == 0
-    result = machine.dotkeep("auto", "run")
+    result = machine.dotkeep("daemon", "run")
     assert result.returncode == 0, result.stdout + result.stderr
-    log = (machine.home / ".dotkeep/logs/auto.log").read_text()
+    log = (machine.home / ".dotkeep/logs/daemon.log").read_text()
     assert log.startswith("=== ")
     assert "Nothing changed" in log or "Pushed" in log
-    assert "ok" in (machine.home / ".dotkeep/state/last-auto").read_text()
+    assert "ok" in (machine.home / ".dotkeep/state/last-daemon").read_text()
     assert not (machine.home / ".dotkeep/state/lock").exists()
 
 
-def test_auto_on_writes_the_schedule(machine: Machine, tmp_path: Path) -> None:
+def test_daemon_on_writes_the_schedule(machine: Machine, tmp_path: Path) -> None:
     stubs = tmp_path / "stubs"
     stubs.mkdir()
     for tool in ("launchctl", "systemctl"):
@@ -152,9 +152,9 @@ def test_auto_on_writes_the_schedule(machine: Machine, tmp_path: Path) -> None:
         stub.chmod(0o755)
     machine.env["PATH"] = f"{stubs}{os.pathsep}{machine.env['PATH']}"
 
-    assert machine.dotkeep("auto", "on").returncode == 0
+    assert machine.dotkeep("daemon", "on").returncode == 0
     if sys.platform == "darwin":
-        plist = machine.home / "Library/LaunchAgents/dotkeep.auto.plist"
+        plist = machine.home / "Library/LaunchAgents/dotkeep.daemon.plist"
         assert "<integer>21600</integer>" in plist.read_text()
         assert f"<string>{stubs}:" in plist.read_text()
         assert subprocess.run(["plutil", "-lint", str(plist)], capture_output=True).returncode == 0
@@ -164,7 +164,7 @@ def test_auto_on_writes_the_schedule(machine: Machine, tmp_path: Path) -> None:
         service = machine.home / ".config/systemd/user/dotkeep.service"
         assert f"Environment=PATH={stubs}:" in service.read_text()
     assert "at login and every 6h" in machine.dotkeep("status").stdout
-    assert machine.dotkeep("auto", "off").returncode == 0
+    assert machine.dotkeep("daemon", "off").returncode == 0
     assert "off" in machine.dotkeep("status").stdout
 
 
@@ -181,7 +181,7 @@ def test_restore_runs_restore_functions(machine: Machine) -> None:
         '    show 1 "greeted from $LISTS"\n'
         "}\n"
     )
-    text = machine.config.read_text().replace('plugins = ["watch"]', 'plugins = ["watch", "greet"]')
+    text = machine.config.read_text().replace('enabled = ["watch"]', 'enabled = ["watch", "greet"]')
     machine.config.write_text(text.replace('host = ""', 'host = "old"'))
     assert machine.dotkeep("sync", "--yes").returncode == 0
     machine.config.write_text(machine.config.read_text().replace('host = "old"', 'host = "new"'))
@@ -259,7 +259,7 @@ def test_fix_repairs_a_failed_run(machine: Machine) -> None:
     watched.mkdir(parents=True)
     (watched / "config").write_text("[core]\n")
     assert machine.dotkeep("sync", "--yes", "chore: left behind").returncode == 1
-    (machine.home / ".dotkeep/state/last-auto").write_text("2000-01-01 00:00  failed in sync\n")
+    (machine.home / ".dotkeep/state/last-daemon").write_text("2000-01-01 00:00  failed in sync\n")
     machine.git("remote", "set-url", "origin", url)
 
     status = machine.dotkeep("status").stdout
@@ -327,7 +327,7 @@ def test_init_with_repo_sets_up_a_new_machine(machine: Machine, tmp_path: Path) 
     assert (home / ".hello").read_text() == "hello\n"
     assert new.git("config", "core.hooksPath") == ".githooks"
     assert (home / "installed").read_text() == "tool\n"
-    assert "Auto on" in result.stdout
+    assert "Daemon on" in result.stdout
 
     other = new.dotkeep("init", f"file://{tmp_path}/other.git")
     assert other.returncode == 1

@@ -14,7 +14,7 @@ from dotkeep.config import Config
 from dotkeep.shell import HOME, run
 
 MACOS = sys.platform == "darwin"
-LABEL = "dotkeep.auto"
+LABEL = "dotkeep.daemon"
 PLIST = HOME / "Library/LaunchAgents" / f"{LABEL}.plist"
 SYSTEMD = HOME / ".config/systemd/user"
 
@@ -29,9 +29,9 @@ def enabled() -> bool:
 
 
 def scheduler_path() -> str:
-    """The scheduler starts jobs with a bare PATH. Record the PATH of the shell that ran auto on,
-    so a background sync finds the same tools as one by hand and writes the same lists. The
-    usual tool folders follow, in case a versioned folder in that PATH goes away."""
+    """The scheduler starts jobs with a bare PATH. Record the PATH of the shell that ran
+    `daemon on`, so a background sync finds the same tools as one by hand and writes the same
+    lists. The usual tool folders follow, in case a versioned folder in that PATH goes away."""
     parts = [p for p in os.environ.get("PATH", "").split(os.pathsep) if p]
     if brew := shutil.which("brew"):
         prefix = Path(brew).resolve().parent.parent
@@ -49,7 +49,7 @@ def scheduler_path() -> str:
 
 
 def turn_on(config: Config) -> None:
-    args = [*command(), "auto", "run"]
+    args = [*command(), "daemon", "run"]
     interval = config.interval_hours * 3600
     if MACOS:
         program = "".join(f"<string>{a}</string>" for a in args)
@@ -146,7 +146,7 @@ def _run_locked(config: Config, src: Path) -> None:
             break
         if attempt == 4:
             print("offline, skipped", flush=True)
-            config.record("auto", "skipped, offline")
+            config.record("daemon", "skipped, offline")
             return
         time.sleep(30)
     for args in (["sync", "--background"], ["update", "--background"]):
@@ -154,10 +154,10 @@ def _run_locked(config: Config, src: Path) -> None:
         wide = os.environ | {"COLUMNS": "200"}
         if subprocess.run([sys.executable, "-m", "dotkeep", *args], env=wide).returncode != 0:
             reason = config.last(args[0])[18:].removeprefix("failed: ") or "see the log"
-            config.record("auto", f"failed in {args[0]}: {reason}")
+            config.record("daemon", f"failed in {args[0]}: {reason}")
             notify(f"Background {args[0]} failed: {reason}. Run: dotkeep fix")
             return
-    config.record("auto", "ok")
+    config.record("daemon", "ok")
 
 
 def _alive(pid: int) -> bool:

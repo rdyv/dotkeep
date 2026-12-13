@@ -19,7 +19,7 @@ dotkeep plugin run my-tool        # runs list() or capture(), commits nothing
 dotkeep restore my-tool           # runs install() or restore(), after asking
 ```
 
-`plugin new` writes a list plugin from a template and adds it to `sync.plugins` in the config.
+`plugin new` writes a list plugin from a template and adds it to `plugins.enabled` in the config.
 
 ## A list plugin
 
@@ -125,7 +125,7 @@ completely, put a plugin with the same name in `~/.dotkeep/plugins`.
 - **Your own** plugins live in `~/.dotkeep/plugins/<name>.sh`, and `sync` backs them up. One with
   the same name as a built-in plugin replaces it.
 
-`sync.plugins` in the config lists which plugins run, in order. A plugin that is not on the list
+`plugins.enabled` in the config lists which plugins run, in order. A plugin that is not on the list
 does not run.
 
 ## Reference
