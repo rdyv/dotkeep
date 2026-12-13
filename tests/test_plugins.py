@@ -170,6 +170,11 @@ def test_agent_memories_saves_sources_of_installed_skills(machine: Machine) -> N
     source = {"source": "o/r", "sourceUrl": "o/r", "skillPath": "skills/installed/SKILL.md"}
     lock = {"version": 3, "skills": {"installed": source | {"installedAt": "2026-01-01"}}}
     (agents / ".skill-lock.json").write_text(json.dumps(lock))
+    stubs = machine.home / "bin"
+    stubs.mkdir()
+    (stubs / "codex").write_text("#!/bin/sh\n")
+    (stubs / "codex").chmod(0o755)
+    machine.env["PATH"] = f"{stubs}:{machine.env['PATH']}"
 
     ran = machine.dotkeep("plugin", "run", "agent-memories")
     assert ran.returncode == 0, ran.stdout + ran.stderr
@@ -179,11 +184,8 @@ def test_agent_memories_saves_sources_of_installed_skills(machine: Machine) -> N
     [saved] = (machine.src / ".dotkeep/hosts").glob("*/skills.json")
     assert json.loads(saved.read_text()) == {"skills": {"installed": source}}
 
-    npx = machine.home / "bin/npx"
-    npx.parent.mkdir()
-    npx.write_text(f'#!/bin/sh\necho "$@" > {machine.home}/npx-args\n')
-    npx.chmod(0o755)
-    machine.env["PATH"] = f"{npx.parent}:{machine.env['PATH']}"
+    (stubs / "npx").write_text(f'#!/bin/sh\necho "$@" > {machine.home}/npx-args\n')
+    (stubs / "npx").chmod(0o755)
     shutil.rmtree(agents / "skills/installed")
     restored = machine.dotkeep("restore", "agent-memories", "--yes")
     assert restored.returncode == 0, restored.stdout + restored.stderr
