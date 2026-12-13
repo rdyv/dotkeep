@@ -37,12 +37,6 @@ After you change `interval_hours`, run `dotkeep daemon on` again.
 Keep `{host}` as the last part of `sync.lists`. `dotkeep restore --from HOST` finds the other
 machines' folders that way.
 
-Three settings have new names. dotkeep stops with the new name when it finds an old one:
-
-- `sync.plugins` is now `plugins.enabled`;
-- `sync.message` is now `sync.commit_message`;
-- `[auto]` is now `[daemon]`.
-
 ## Plugin settings
 
 dotkeep passes each key in `[plugins.<name>]` to that plugin as a `PLUGIN_<KEY>` variable. The key

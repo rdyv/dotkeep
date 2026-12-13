@@ -100,14 +100,6 @@ def test_unknown_plugin_in_config_stops_sync(machine: Machine) -> None:
     assert "Unknown plugins" in result.stderr and "gone" in result.stderr
 
 
-def test_old_config_keys_name_the_new_ones(machine: Machine) -> None:
-    assert machine.dotkeep("init").returncode == 0
-    machine.configure("[auto]\ninterval_hours = 6\n")
-    result = machine.dotkeep("sync", "--yes")
-    assert result.returncode == 1
-    assert "auto is now daemon" in result.stderr
-
-
 def test_builtins_are_documented(tmp_path: Path) -> None:
     found = plugins.available(Config(root=tmp_path))
     guide = (ROOT / "docs/plugins.md").read_text()

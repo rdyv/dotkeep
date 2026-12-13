@@ -537,7 +537,7 @@ def guide() -> None:
                     "Install lists",
                     f"{escape(c.repo.lists)} [dim](what plugins record, for dotkeep restore)[/]",
                 ),
-                ("Background log", tilde(c.config.log)),
+                ("Daemon log", tilde(c.config.log)),
             ]
         ),
         "",

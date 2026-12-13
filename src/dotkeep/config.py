@@ -16,8 +16,6 @@ from dotkeep.shell import HOME, expand
 
 Settings = dict[str, Any]
 
-MOVED = {"sync.plugins": "plugins.enabled", "sync.message": "sync.commit_message", "auto": "daemon"}
-
 
 class ConfigError(Exception):
     pass
@@ -93,10 +91,6 @@ def load(base: Path | None = None) -> Config:
         data = tomllib.loads(path.read_text())
     except tomllib.TOMLDecodeError as error:
         raise ConfigError(f"{path}: {error}") from None
-    for old, new in MOVED.items():
-        table, _, key = old.rpartition(".")
-        if key in (data.get(table, {}) if table else data):
-            raise ConfigError(f"{path}: {old} is now {new}")
     sync: Settings = data.get("sync", {})
     daemon: Settings = data.get("daemon", {})
     plugins: Settings = dict(data.get("plugins", {}))
