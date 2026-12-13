@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/demo.gif" alt="dotkeep init, sync and status in a terminal" width="820">
+  <img src="docs/demo.gif" alt="dotkeep sync captures an agent memory, a skill, AGENTS.md and Cursor settings on a laptop, and dotkeep init restores them on a new laptop" width="820">
 </p>
 
 Claude Code saved three memories about your project this week. You wrote a skill, added a Codex
