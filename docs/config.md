@@ -28,10 +28,6 @@ interval_hours = 6
 # Settings for one plugin. See them with: dotkeep plugin show <name>
 [plugins.watch]
 paths = ["~/.config/git"]
-
-# Lines for the FACTS section of dotkeep help, for notes about your own setup.
-[facts]
-atuin = "re-authenticating rotates its key, sync re-encrypts it"
 ```
 
 After you change `interval_hours`, run `dotkeep auto on` again.

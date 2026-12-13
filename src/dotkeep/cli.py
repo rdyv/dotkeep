@@ -343,7 +343,7 @@ def plugin_list() -> None:
         if name in c.config.plugins:
             mark = f"[green]{c.config.plugins.index(name) + 1}[/]"
         else:
-            mark = "[dim]·[/]"
+            mark = "[dim]|[/]"
         origin = "" if plugin.builtin else " [dim](yours)[/]"
         needs = f" [yellow](needs {', '.join(plugin.missing)})[/]" if plugin.missing else ""
         if problem := plugins.check(plugin):
@@ -515,15 +515,55 @@ def version() -> None:
 
 @app.command("help", rich_help_panel="More")
 def guide() -> None:
-    """Commands, new machine setup and facts about this setup."""
+    """This setup, how to start on a new machine, and every command."""
     c = load()
     repo_url = c.repo.git("remote", "get-url", "origin") or "<repo url>"
     key, expires = gpg_key()
     key = key or "<gpg key id>"
     p = ui.console.print
 
-    p(f"[bold]dotkeep[/] {VERSION} [dim]· keep a chezmoi repo in step with the machine[/]")
-    p(f"[dim]this machine: {c.repo.host} ({c.repo.os}), lists in {c.repo.lists}[/]\n")
+    p(f"[bold]dotkeep[/] {VERSION} [dim]| keep a chezmoi repo in step with the machine[/]\n")
+    p(
+        ui.grid(
+            [
+                ("Dotkeep config", tilde(c.config.file)),
+                ("Synced repo path", tilde(c.repo.src)),
+                ("Synced repo remote", f"{escape(repo_url)} [dim](private, must stay private)[/]"),
+                ("GPG key", key + (f" [dim](expires {expires})[/]" if expires else "")),
+                ("This machine", f"{escape(c.repo.host)}, {c.repo.os}"),
+                (
+                    "Install lists",
+                    f"{escape(c.repo.lists)} [dim](what plugins record, for dotkeep restore)[/]",
+                ),
+                ("Background log", tilde(c.config.log)),
+            ]
+        ),
+        "",
+    )
+
+    p("[bold]GETTING STARTED[/] [dim](a new machine, macOS or Linux)[/]")
+    setup = [
+        (
+            "1. Bring the SSH and GPG private keys, such as on a USB drive. init asks for them.",
+            [
+                f"gpg --export-secret-keys --armor {key} > secret-key.asc   [dim]# old machine[/]",
+                "cp ~/.ssh/id_ed25519 /Volumes/usb/   [dim]# old machine[/]",
+            ],
+        ),
+        (
+            "2. Install dotkeep, which brings chezmoi and gitleaks.",
+            ["brew install rdyv/tap/dotkeep"],
+        ),
+        (
+            "3. Clone and apply the repo, install its lists, and sync in the background.",
+            [f"dotkeep init {escape(repo_url)}"],
+        ),
+    ]
+    for title, commands in setup:
+        p(f"  [dim]{title}[/]")
+        for command in commands:
+            p(f"  [cyan]{command}[/]", soft_wrap=True)
+        p()
 
     p("[bold]DAILY[/]")
     p(
@@ -566,50 +606,14 @@ def guide() -> None:
                 ("dotkeep doctor", "check tools, repo, hook, config and plugins"),
             ]
         ),
-        "",
     )
-
-    p("[bold]SETUP A NEW MACHINE[/] [dim](macOS or Linux)[/]")
-    setup = [
-        (
-            "1. Bring the SSH and GPG private keys, such as on a USB drive. init asks for them.",
-            [
-                f"gpg --export-secret-keys --armor {key} > secret-key.asc   [dim]# old machine[/]",
-                "cp ~/.ssh/id_ed25519 /Volumes/usb/   [dim]# old machine[/]",
-            ],
-        ),
-        (
-            "2. Install dotkeep, which brings chezmoi and gitleaks.",
-            ["brew install rdyv/tap/dotkeep"],
-        ),
-        (
-            "3. Clone and apply the repo, install its lists, and sync in the background.",
-            [f"dotkeep init {escape(repo_url)}"],
-        ),
-    ]
-    for title, commands in setup:
-        p(f"  [dim]{title}[/]")
-        for command in commands:
-            p(f"  [cyan]{command}[/]", soft_wrap=True)
-        p()
-
-    p("[bold]FACTS[/]")
-    facts = [
-        ("config", tilde(c.config.file)),
-        ("source", tilde(c.repo.src)),
-        ("repo", f"{escape(repo_url)} [dim](private, must stay private)[/]"),
-        ("gpg key", key + (f" [dim](expires {expires})[/]" if expires else "")),
-        ("lists", f"{c.repo.lists}/ [dim](written by plugins)[/]"),
-        ("log", tilde(c.config.log)),
-        ("auto", "skips chezmoi scripts, and encrypted files while the GPG key is locked"),
-        ("commits", "credentials, binaries, files over 1 MB and litter are blocked"),
-    ]
-    facts += [(name, escape(value)) for name, value in c.config.facts.items()]
-    p(ui.grid(facts))
     p("\n[dim]Options for any command: dotkeep <command> --help[/]")
 
 
 def main() -> None:
+    if sys.platform == "win32":
+        ui.fail("dotkeep runs on macOS and Linux only.")
+        raise SystemExit(1)
     try:
         app()
     except Failure as failure:

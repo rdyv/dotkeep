@@ -19,6 +19,3 @@ interval_hours = 6
 [plugins.watch]
 # Folders and globs whose new files sync tracks, not only the files tracked already.
 paths = ["~/.config/git"]
-
-# Lines added to the FACTS section of dotkeep help, for notes about your own setup.
-[facts]

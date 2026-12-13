@@ -99,8 +99,8 @@ also captures what apps and package managers change behind its back.
 
 ## Commands
 
-`dotkeep help` shows all of this, with your own repo URL, GPG key and facts filled in. Every
-command takes `--help`.
+`dotkeep help` shows all of this, with your own config path, repo, GPG key and getting started
+steps at the top. Every command takes `--help`.
 
 ### Daily
 

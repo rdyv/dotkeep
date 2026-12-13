@@ -30,7 +30,6 @@ class Config:
     host: str = ""
     interval_hours: int = 6
     settings: dict[str, Settings] = field(default_factory=lambda: {})
-    facts: dict[str, str] = field(default_factory=lambda: {})
 
     @property
     def file(self) -> Path:
@@ -103,7 +102,6 @@ def load(base: Path | None = None) -> Config:
         host=str(data.get("host", "")),
         interval_hours=int(auto.get("interval_hours", defaults.interval_hours)),
         settings=dict(data.get("plugins", {})),
-        facts={str(k): str(v) for k, v in data.get("facts", {}).items()},
     )
 
 
