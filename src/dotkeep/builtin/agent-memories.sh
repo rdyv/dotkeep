@@ -41,7 +41,8 @@ files_in() {
 IGNORE=()
 ignored() {
     local pattern hit=false
-    for pattern in "${IGNORE[@]}"; do
+    # bash 3.2, the one macOS ships, treats an empty array as unset under set -u.
+    for pattern in ${IGNORE[@]+"${IGNORE[@]}"}; do
         # shellcheck disable=SC2053
         if [[ "$pattern" == '!'* ]]; then
             [[ "$1" == ${pattern#!} || "$1" == ${pattern#!}/* ]] && return 1
