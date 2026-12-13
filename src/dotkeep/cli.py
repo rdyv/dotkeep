@@ -534,8 +534,9 @@ def guide() -> None:
                 ("GPG key", key + (f" [dim](expires {expires})[/]" if expires else "")),
                 ("This machine", f"{escape(c.repo.host)}, {c.repo.os}"),
                 (
-                    "Install lists",
-                    f"{escape(c.repo.lists)} [dim](what plugins record, for dotkeep restore)[/]",
+                    "Installed apps",
+                    f"{escape(c.repo.lists)} [dim](Brewfile, tools, extensions. "
+                    "dotkeep restore installs them)[/]",
                 ),
                 ("Daemon log", tilde(c.config.log)),
             ]
