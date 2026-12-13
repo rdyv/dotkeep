@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import json
 import shutil
+import sys
 import tomllib
 from pathlib import Path
 
+import pytest
 from conftest import Machine
 
 from dotkeep import plugins
@@ -29,8 +31,16 @@ def test_add_and_remove(machine: Machine) -> None:
     assert "# Plugins that run, in this order" in machine.config.read_text()
     assert machine.dotkeep("plugin", "add", "nope").returncode == 1
 
-    assert machine.dotkeep("plugin", "remove", "apt").returncode == 0
+    machine.config.write_text(machine.config.read_text().replace('host = ""', 'host = "box"'))
+    lists = machine.src / ".dotkeep/hosts/box"
+    lists.mkdir(parents=True)
+    (lists / "apt.txt").write_text("git\n")
+    (lists / "npm-global.txt").write_text("typescript\n")
+    removed = machine.dotkeep("plugin", "remove", "apt")
+    assert removed.returncode == 0
     assert enabled(machine) == ["watch", "npm-global"]
+    assert ".dotkeep/hosts/box/apt.txt" in removed.stdout
+    assert not (lists / "apt.txt").exists() and (lists / "npm-global.txt").exists()
 
 
 def test_new_plugin_with_settings(machine: Machine) -> None:
@@ -111,6 +121,8 @@ def test_builtins_are_documented(tmp_path: Path) -> None:
         assert plugin.summary, f"{name} has no summary"
         assert not plugins.check(plugin), f"{name}: {plugins.check(plugin)}"
         assert f"- `{name}`:" in guide, f"docs/plugins.md does not list {name}"
+        if "$LISTS/" in plugin.source.read_text():
+            assert plugin.list_files, f"{name} writes lists but has no lists: header"
 
 
 def test_agent_memories_adds_text_files_only(machine: Machine) -> None:
@@ -184,6 +196,29 @@ def test_agent_memories_saves_sources_of_installed_skills(machine: Machine) -> N
     ran = machine.dotkeep("plugin", "run", "agent-memories")
     assert ran.returncode == 0, ran.stdout + ran.stderr
     assert (skills / "installed/SKILL.md").exists()
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="apps is for macOS")
+def test_apps_restore_installs_missing_apps(machine: Machine) -> None:
+    assert machine.dotkeep("init").returncode == 0
+    machine.config.write_text(machine.config.read_text().replace('host = ""', 'host = "box"'))
+    lists = machine.src / ".dotkeep/hosts/box"
+    lists.mkdir(parents=True)
+    (lists / "apps.txt").write_text(
+        "cask|nope|Nope.app\nmas|123|Nope Store.app\nmanual||Nope Hand.app\ncask|x|Safari.app\n"
+    )
+    stubs = machine.home / "bin"
+    stubs.mkdir()
+    for tool in ("brew", "mas"):
+        (stubs / tool).write_text(f'#!/bin/sh\necho "{tool} $*" >> {machine.home}/installs\n')
+        (stubs / tool).chmod(0o755)
+    machine.env["PATH"] = f"{stubs}:{machine.env['PATH']}"
+
+    restored = machine.dotkeep("restore", "apps", "--yes")
+    assert restored.returncode == 0, restored.stdout + restored.stderr
+    installs = (machine.home / "installs").read_text()
+    assert installs == "brew install --cask nope\nmas install 123\n"
+    assert "Install by hand: Nope Hand.app" in restored.stdout
 
 
 def own_plugin(machine: Machine, name: str, body: str) -> None:

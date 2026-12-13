@@ -1,6 +1,7 @@
 # summary: Remotes and branches of your git checkouts
 # requires: git python3
 # setting: root  folder that holds your checkouts, default ~/Developer
+# lists: git-repos.toml
 # Checkouts are not backed up: they are large and each has an origin. What is worth keeping is
 # the map, so a new machine knows what lived where, on which branch.
 

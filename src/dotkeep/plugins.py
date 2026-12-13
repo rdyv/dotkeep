@@ -50,6 +50,7 @@ class Plugin:
     any: tuple[str, ...] = ()
     settings: tuple[tuple[str, str], ...] = ()
     actions: frozenset[str] = frozenset()
+    files: tuple[str, ...] = ()
 
     @property
     def missing(self) -> list[str]:
@@ -63,6 +64,11 @@ class Plugin:
     @property
     def lists(self) -> bool:
         return "list" in self.actions
+
+    @property
+    def list_files(self) -> tuple[str, ...]:
+        """Globs for the files the plugin writes to a machine's list folder."""
+        return (f"{self.name}.txt",) if self.lists else self.files
 
     @property
     def can_restore(self) -> bool:
@@ -93,7 +99,7 @@ def check(plugin: Plugin) -> str:
 
 def parse(name: str, source: Traversable, builtin: bool) -> Plugin:
     """Reads the header, the comment lines at the top, and which actions the file defines."""
-    summary, requires, either = "", tuple[str, ...](), tuple[str, ...]()
+    summary, requires, either, owned = "", tuple[str, ...](), tuple[str, ...](), tuple[str, ...]()
     settings: list[tuple[str, str]] = []
     text = source.read_text()
     for line in text.splitlines():
@@ -109,11 +115,13 @@ def parse(name: str, source: Traversable, builtin: bool) -> Plugin:
             requires = tuple(value.split())
         elif key == "any":
             either = tuple(value.split())
+        elif key == "lists":
+            owned = tuple(value.split())
         elif key == "setting":
             setting, _, description = value.partition(" ")
             settings.append((setting, description.strip()))
     actions = frozenset(ACTION.findall(text))
-    return Plugin(name, source, builtin, summary, requires, either, tuple(settings), actions)
+    return Plugin(name, source, builtin, summary, requires, either, tuple(settings), actions, owned)
 
 
 def available(config: Config) -> dict[str, Plugin]:

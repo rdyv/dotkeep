@@ -56,6 +56,7 @@ So `install()` only has to install what it is given. It never removes anything, 
 ```bash
 # summary: Brewfile from Homebrew
 # requires: brew
+# lists: Brewfile
 
 capture() {
     step "Refreshing Brewfile"
@@ -107,9 +108,12 @@ These ship with dotkeep and upgrade with it. All but `watch` can restore.
   servers, encrypted. Skills that the [skills](https://github.com/vercel-labs/skills) CLI
   installed are saved as their sources, and `restore` installs them again. Set
   `installed_skills = true` to back up their files too.
-- `brew`: Brewfile from Homebrew
+- `brew`: Brewfile from Homebrew, with taps, formulae and casks. The other plugins record the
+  rest, so the Brewfile never lists a tool twice.
+- `apps`: Mac apps that Homebrew did not install, as App Store apps, casks to install, or apps
+  to install by hand. Set `ignore` for apps that your company's MDM installs.
 - `apt`: manually installed apt packages, on Debian and Ubuntu
-- `npm-global`: global npm packages
+- `npm-global`: global npm packages, from Homebrew's node when there is one
 - `uv-tools`: tools installed with `uv tool install`
 - `pipx`: tools installed with pipx
 - `cargo-crates`: crates installed with `cargo install`
@@ -162,6 +166,9 @@ The comment lines at the top describe the plugin:
   has.
 - `setting`: a key the plugin reads from `plugins.<name>.<key>`, then a description. Repeat it for
   each key. `dotkeep plugin show` and `dotkeep plugin add` show them.
+- `lists`: the files a capture plugin writes to `$LISTS`, separated by spaces. Globs work.
+  `dotkeep plugin remove` deletes them from this machine's folder. A list plugin needs none: its
+  list is `<name>.txt`.
 
 ### Variables
 

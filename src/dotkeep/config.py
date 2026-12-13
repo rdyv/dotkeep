@@ -53,7 +53,7 @@ class Config:
         return [p for p in (self.file, self.plugin_dir) if p.exists()]
 
     def record(self, kind: str, message: str) -> None:
-        """Remembers how the last sync, update or daemon run ended, for dotkeep status."""
+        """Remembers how the last sync or daemon run ended, for dotkeep status."""
         self.state_dir.mkdir(parents=True, exist_ok=True)
         stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
         (self.state_dir / f"last-{kind}").write_text(f"{stamp}  {message}\n")

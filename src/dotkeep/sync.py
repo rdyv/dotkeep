@@ -1,5 +1,5 @@
-"""sync takes $HOME into the repo and pushes. update pulls and applies the repo to $HOME.
-restore installs what a machine's lists record."""
+"""sync takes $HOME into the repo, pulls what other machines pushed, pushes and applies the repo
+to $HOME. restore installs what a machine's lists record."""
 
 from __future__ import annotations
 
@@ -27,8 +27,8 @@ def sync(
     background: bool,
     dry_run: bool = False,
 ) -> None:
-    """A dry run captures into the repo and shows the changes, but never commits or pushes. It
-    also leaves symlinks in $HOME alone."""
+    """A dry run captures into the repo and shows the changes, but never commits, pulls, pushes
+    or applies. It also leaves symlinks in $HOME alone."""
     if not dry_run:
         if not repo.hook_active():
             raise Failure(f"No pre-commit hook in {tilde(repo.src)}. Run: dotkeep init")
@@ -57,7 +57,9 @@ def sync(
             ui.console.print(f"\n[dim]Not captured automatically (templates): {templates}[/]")
         ui.console.print()
         commit(config, repo, message or ask_message(config, repo, yes or background))
-    push(config, repo, background)
+    pushed, incoming = push(config, repo, background)
+    waiting = apply(config, repo, background, incoming)
+    config.record("sync", f"ok, {pushed}{waiting}")
 
 
 def restore_symlinks() -> None:
@@ -135,12 +137,13 @@ RETRIES = 2
 RETRY_WAIT = 30
 
 
-def push(config: Config, repo: Repo, background: bool = False) -> None:
+def push(config: Config, repo: Repo, background: bool) -> tuple[str, int]:
     """Other machines push too, so rebase onto them first. Their lists live in their own
-    folders, so a conflict means both machines changed the same tracked file."""
+    folders, so a conflict means both machines changed the same tracked file. Returns what was
+    pushed and how many commits came in."""
     retries = RETRIES if background else 0
     before = repo.git("rev-parse", "@{u}")
-    pull(config, repo, "sync", retries=retries)
+    pull(config, repo, retries)
     after = repo.git("rev-parse", "@{u}")
     incoming = int(repo.git("rev-list", "--count", f"{before}..{after}") or 0)
     ahead = int(repo.git("rev-list", "--count", "@{u}..HEAD") or 0)
@@ -157,35 +160,32 @@ def push(config: Config, repo: Repo, background: bool = False) -> None:
             raise Failure(f"Push failed: {reason}")
         head = repo.git("rev-parse", "--short", "HEAD")
         ui.ok(f"Pushed [bold]{head}[/]")
-        config.record("sync", f"ok, pushed {head}")
-    else:
-        ui.console.print("[dim]Nothing changed.[/]")
-        config.record("sync", "ok, nothing changed")
-    if incoming:
-        ui.note(f"{incoming} new commits from other machines. Run: dotkeep update")
+        return f"pushed {head}", incoming
+    ui.console.print("[dim]Nothing to push.[/]")
+    return "nothing to push", incoming
 
 
-def pull(config: Config, repo: Repo, kind: str, *options: str, retries: int = 0) -> None:
+def pull(config: Config, repo: Repo, retries: int) -> None:
     """Rebases onto the remote. A conflict names the files and never retries. Any other failure,
     such as a network or login error, is retried, then reported with git's own words."""
     for attempt in range(retries + 1):
         if attempt:
             time.sleep(RETRY_WAIT)
-        result = run("git", "pull", "--rebase", "-q", *options, cwd=repo.src)
+        result = run("git", "pull", "--rebase", "-q", cwd=repo.src)
         if result.returncode == 0:
             return
         conflicts = lines(repo.git("diff", "--name-only", "--diff-filter=U"))
         if health.rebase_stuck(repo):
             run("git", "rebase", "--abort", cwd=repo.src)
         if conflicts:
-            config.record(kind, f"failed: pull conflict in {', '.join(conflicts)}")
+            config.record("sync", f"failed: pull conflict in {', '.join(conflicts)}")
             raise Failure(
                 f"Pull failed: another machine changed {', '.join(conflicts)}. "
                 f"Resolve it in {repo.src}, then re-run."
             )
         if attempt == retries:
             reason = last_line(result.stderr)
-            config.record(kind, f"failed: pull, {reason}")
+            config.record("sync", f"failed: pull, {reason}")
             raise Failure(f"Pull failed: {reason}")
 
 
@@ -194,27 +194,25 @@ def last_line(text: str) -> str:
     return next(reversed(lines(text)), "no output from git")
 
 
-def update(config: Config, repo: Repo, background: bool) -> None:
-    ui.step("Pulling other machines' changes")
-    before = repo.git("rev-parse", "HEAD")
-    pull(config, repo, "update", "--autostash", retries=RETRIES if background else 0)
-    ui.show(repo.git("rev-list", "--count", f"{before}..HEAD") or 0, "new commits")
-
-    # chezmoi scripts can install apps and ask for sudo, so a background run applies files only.
+def apply(config: Config, repo: Repo, background: bool, incoming: int) -> str:
+    """Brings other machines' changes into $HOME. chezmoi scripts can install apps and ask for
+    sudo, so a background run applies files only, and says how many scripts wait."""
     ui.step("Applying to $HOME")
-    apply = ["chezmoi", "apply"]
+    ui.show(incoming, "new commits from other machines")
+    command = ["chezmoi", "apply"]
     if background:
-        apply.append("--exclude=scripts" if repo.gpg_unlocked() else "--exclude=scripts,encrypted")
-    if subprocess.run(apply, stdin=subprocess.DEVNULL).returncode != 0:
-        config.record("update", "failed: chezmoi apply")
-        raise Failure("Apply failed. Run dotkeep update in a terminal to see why.")
+        skip = "scripts" if repo.gpg_unlocked() else "scripts,encrypted"
+        command.append(f"--exclude={skip}")
+    stdin = subprocess.DEVNULL if background else None
+    if subprocess.run(command, stdin=stdin).returncode != 0:
+        config.record("sync", "failed: chezmoi apply")
+        raise Failure("Apply failed. Run dotkeep sync in a terminal to see why.")
     pending = len(lines(out("chezmoi", "status", "--include", "scripts")))
     if background and pending:
-        ui.note(f"{pending} restore scripts waiting. Run: dotkeep update")
-        config.record("update", f"ok, {pending} restore scripts waiting")
-    else:
-        config.record("update", "ok")
-        ui.ok("Up to date")
+        ui.note(f"{pending} restore scripts waiting. Run: dotkeep sync")
+        return f", {pending} restore scripts waiting"
+    ui.ok("Up to date")
+    return ""
 
 
 def restore(config: Config, repo: Repo, names: list[str], host: str, yes: bool) -> None:
@@ -268,7 +266,5 @@ def fix(config: Config, repo: Repo) -> None:
         ui.step("Aborting a half-done pull")
         run("git", "rebase", "--abort", cwd=repo.src)
     sync(config, repo, None, yes=True, background=False)
-    ui.console.print()
-    update(config, repo, background=False)
     if remaining := health.problems(config, repo):
         raise Failure(f"Still needs attention: {'; '.join(remaining)}")

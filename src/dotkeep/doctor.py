@@ -1,4 +1,4 @@
-"""dotkeep doctor: every check that sync, update and daemon rely on, in one list."""
+"""dotkeep doctor: every check that sync and the daemon rely on, in one list."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ OPTIONAL = {
 
 
 def run() -> bool:
-    """Prints each check. Returns False when one would make sync or update fail."""
+    """Prints each check. Returns False when one would make sync fail."""
     failed = False
 
     def check(state: bool | None, name: str, detail: str) -> None:
@@ -45,7 +45,7 @@ def run() -> bool:
     repo = open_repo(settings) if shutil.which("chezmoi") else None
     ui.step("Repo")
     if repo is None:
-        check(False, "source", "no chezmoi source directory, run: chezmoi init")
+        check(False, "source", "no dotfiles repo yet, run: dotkeep init --new")
         return not failed
     check(True, "source", tilde(repo.src))
     _repo_checks(repo, check)

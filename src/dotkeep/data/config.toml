@@ -11,7 +11,7 @@ lists = ".dotkeep/hosts/{host}"
 commit_message = "chore: sync {host} {date}"
 
 [daemon]
-# How often the background job runs sync and update. Run dotkeep daemon on after a change.
+# How often the background job runs sync. Run dotkeep daemon on after a change.
 interval_hours = 6
 
 [plugins]

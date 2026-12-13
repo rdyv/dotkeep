@@ -28,25 +28,18 @@ pipx install dotkeep             # or pipx
 Upgrade with `brew upgrade dotkeep` or `uv tool upgrade dotkeep`. For tab completion, run
 `dotkeep --install-completion`.
 
-### Give chezmoi a private remote
-
-Skip this if your chezmoi repo already has one.
+### Set up your first machine
 
 ```bash
-chezmoi init
-gh repo create dotfiles --private
-chezmoi git -- remote add origin git@github.com:<you>/dotfiles.git
-```
-
-dotkeep refuses to push to a public repo.
-
-### Set up this machine
-
-```bash
-dotkeep init               # pre-commit hook, ~/.dotkeep/config.toml, and plugin suggestions
+dotkeep init --new         # private GitHub repo, pre-commit hook, config, plugin suggestions
 dotkeep config --edit      # set the folders to watch
 dotkeep doctor             # check the setup
 ```
+
+`init --new` creates a private repo called `dotfiles` with the
+[GitHub CLI](https://cli.github.com), so sign in with `gh auth login` first. Give another name
+after `--new`. If you already keep dotfiles in a chezmoi repo with a private remote, run
+`dotkeep init` instead. dotkeep refuses to push to a public repo.
 
 `init` offers the built-in plugins this machine has the tools for. git config is not cloned, so
 run `dotkeep init` once on every machine.
@@ -55,7 +48,7 @@ run `dotkeep init` once on every machine.
 
 ```bash
 dotkeep sync --dry-run     # see what would be committed
-dotkeep sync               # capture, commit, pull --rebase, push
+dotkeep sync               # capture, commit, pull --rebase, push, apply
 dotkeep daemon on          # do it at login and every 6 hours
 ```
 
@@ -83,15 +76,15 @@ flowchart LR
     dot --> hook
     lists --> hook
     hook -- "commit, pull --rebase, push" --> remote
-    remote -. "dotkeep update: pull, chezmoi apply" .-> home
+    remote -. "then: chezmoi apply" .-> home
     lists -. "dotkeep restore: install" .-> tools
 ```
 
 `sync` runs `chezmoi re-add` for the files you track. Then it runs the plugins your config lists:
 small bash files that capture what `re-add` cannot, such as package lists and new files in a
 folder. Each machine writes its lists to its own folder, so two machines never overwrite each
-other. `update` goes the other way: it pulls and runs `chezmoi apply`. `restore` installs what
-the lists record.
+other. Then it commits, pulls what your other machines pushed, pushes, and runs `chezmoi apply`
+to bring their changes into `$HOME`. `restore` installs what the lists record.
 
 chezmoi's own `autoCommit` and `autoPush` only commit what you change through chezmoi. dotkeep
 also captures what apps and package managers change behind its back.
@@ -105,21 +98,18 @@ steps at the top. Every command takes `--help`.
 ### Daily
 
 ```bash
-dotkeep sync ["msg"] [--yes]   # capture drift, commit, pull --rebase, push
+dotkeep sync ["msg"] [--yes]   # capture drift, commit, pull --rebase, push, apply
 dotkeep sync --dry-run         # capture and show the changes, no commit
-dotkeep update                 # pull, apply, run chezmoi scripts
 dotkeep status                 # last runs, drift, ahead and behind, and what needs attention
 dotkeep fix                    # repair what a failed run left, in one go
-dotkeep daemon on|off          # sync and update at login and every 6 hours
+dotkeep daemon on|off          # sync at login and every 6 hours
 ```
-
-On one machine, `sync` is all you need. Run `update` on a new machine, or when another machine
-pushed.
 
 ### Setup
 
 ```bash
 dotkeep init [REPO]            # hook and config, once per machine. REPO sets up a new one
+dotkeep init --new [NAME]      # the same, with a new private GitHub repo
 dotkeep doctor                 # check tools, repo, hook, config and plugins
 dotkeep restore [--from HOST]  # install what the lists record
 dotkeep config [--edit]        # show or edit ~/.dotkeep/config.toml
@@ -149,7 +139,7 @@ dotkeep plugin run <name>      # run one alone, without committing
 ### Background runs
 
 `dotkeep daemon on` installs a launchd agent on macOS, or a systemd user timer on Linux. It runs
-`sync`, then `update`, at login and every `daemon.interval_hours`.
+`sync` at login and every `daemon.interval_hours`.
 
 - It records the PATH of the shell that ran `daemon on`, so background runs find the same tools.
   Run `daemon on` again after you change your PATH.
@@ -261,7 +251,7 @@ Start with `dotkeep status`. It ends with what needs attention.
   Resolve it in `dotkeep cd`, then run `dotkeep fix`.
 - **Pull failed** with another reason. The rest of the line is git's own error, such as a
   network or SSH problem. Fix that, then run `dotkeep fix`.
-- **R in the drift list.** A chezmoi script changed and has not run yet. Run `dotkeep update` in
+- **R in the drift list.** A chezmoi script changed and has not run yet. Run `dotkeep sync` in
   a terminal.
 
 ### Background runs

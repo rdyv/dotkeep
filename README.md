@@ -33,6 +33,7 @@ your work laptop shows up on your home machine the same day.
 - Claude Code MCP servers, encrypted, without the session state around them in `~/.claude.json`.
 - New files in any other folder you watch, such as your shell functions.
 - Homebrew, apt, npm, uv, pipx, cargo and go packages, as lists `dotkeep restore` reinstalls.
+- Mac apps from the App Store or a download, so a new Mac gets them too.
 - Extensions of VS Code, Cursor and other VS Code style editors.
 - The remotes and branches of your git checkouts, so a new machine can clone them all.
 - Every change to a file chezmoi already tracks.
@@ -72,13 +73,13 @@ Homebrew brings chezmoi and gitleaks too. With `uv tool install dotkeep` or
 ## Quick start
 
 ```bash
-dotkeep init       # pre-commit hook, config, and plugins for the tools you have
-dotkeep sync       # capture, commit, push
-dotkeep daemon on  # keep doing it in the background
+dotkeep init --new  # a private GitHub repo, pre-commit hook, config, and plugins for your tools
+dotkeep sync        # capture, commit, push
+dotkeep daemon on   # keep doing it in the background
 ```
 
-You need a chezmoi repo with a private remote. [Getting started](docs/guide.md#getting-started)
-sets one up in a minute.
+`init --new` uses the [GitHub CLI](https://cli.github.com). If you already keep dotfiles in a
+chezmoi repo with a private remote, run `dotkeep init` instead.
 
 On a new machine, one command clones and applies your repo, reinstalls what the old machine had,
 and turns on background sync:
@@ -90,7 +91,7 @@ dotkeep init git@github.com:you/dotfiles.git
 ## Every day
 
 ```bash
-dotkeep sync       # capture drift, commit, pull --rebase, push
+dotkeep sync       # capture, commit, pull --rebase, push, apply
 dotkeep status     # last runs, drift, and what needs attention
 dotkeep fix        # repair what a failed run left
 dotkeep restore    # install what your lists record again

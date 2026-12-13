@@ -1,6 +1,7 @@
 # summary: Extensions of VS Code style editors
 # any: code cursor
 # setting: editors  editor commands to ask, default ["code", "cursor"]
+# lists: *-extensions.txt
 
 capture() {
     local editor

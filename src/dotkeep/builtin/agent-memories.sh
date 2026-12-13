@@ -1,5 +1,6 @@
 # summary: Memories, rules, skills and commands of AI coding agents, and Claude MCP servers
 # any: claude codex gemini cursor cursor-agent copilot opencode amp windsurf kiro-cli code
+# lists: claude-mcp.json.asc skills.json
 # setting: installed_skills  also back up skills the skills CLI installed, default false
 # Agents keep what they learn in plain files under $HOME. Only text files under 1 MB are added,
 # so a skill that ships an image or a cloned repo does not make the pre-commit hook block sync.

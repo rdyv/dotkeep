@@ -74,7 +74,7 @@ def turn_on(config: Config) -> None:
         return
     SYSTEMD.mkdir(parents=True, exist_ok=True)
     (SYSTEMD / "dotkeep.service").write_text(f"""[Unit]
-Description=dotkeep sync and update
+Description=dotkeep sync
 
 [Service]
 Type=oneshot
@@ -82,7 +82,7 @@ Environment=PATH={scheduler_path()}
 ExecStart={" ".join(args)}
 """)
     (SYSTEMD / "dotkeep.timer").write_text(f"""[Unit]
-Description=dotkeep sync and update at login and every {config.interval_hours}h
+Description=dotkeep sync at login and every {config.interval_hours}h
 
 [Timer]
 OnStartupSec=2min
@@ -149,14 +149,14 @@ def _run_locked(config: Config, src: Path) -> None:
             config.record("daemon", "skipped, offline")
             return
         time.sleep(30)
-    for args in (["sync", "--background"], ["update", "--background"]):
-        # The log is no terminal, so Rich would wrap at 80 columns and cut status's last lines.
-        wide = os.environ | {"COLUMNS": "200"}
-        if subprocess.run([sys.executable, "-m", "dotkeep", *args], env=wide).returncode != 0:
-            reason = config.last(args[0])[18:].removeprefix("failed: ") or "see the log"
-            config.record("daemon", f"failed in {args[0]}: {reason}")
-            notify(f"Background {args[0]} failed: {reason}. Run: dotkeep fix")
-            return
+    # The log is no terminal, so Rich would wrap at 80 columns and cut status's last lines.
+    wide = os.environ | {"COLUMNS": "200"}
+    command = [sys.executable, "-m", "dotkeep", "sync", "--background"]
+    if subprocess.run(command, env=wide).returncode != 0:
+        reason = config.last("sync")[18:].removeprefix("failed: ") or "see the log"
+        config.record("daemon", f"failed: {reason}")
+        notify(f"Background sync failed: {reason}. Run: dotkeep fix")
+        return
     config.record("daemon", "ok")
 
 

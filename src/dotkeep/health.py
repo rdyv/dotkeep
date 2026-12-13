@@ -9,7 +9,6 @@ from dotkeep.shell import lines, run
 # A failed run stops counting once a later run of one of these kinds succeeds.
 RESOLVED_BY = {
     "sync": ("sync", "daemon"),
-    "update": ("update", "daemon"),
     "daemon": ("daemon", "sync"),
 }
 

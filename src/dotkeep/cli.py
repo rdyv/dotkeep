@@ -21,7 +21,7 @@ from dotkeep import config, daemon, doctor, health, keys, plugins, ui
 from dotkeep import sync as flows
 from dotkeep.config import Config, ConfigError
 from dotkeep.repo import Repo, gpg_key, missing_tools, open_repo
-from dotkeep.shell import Failure, lines, passthrough, run, tilde
+from dotkeep.shell import Failure, lines, out, passthrough, run, tilde
 
 VERSION = package_version("dotkeep")
 DAILY = "Daily"
@@ -52,7 +52,7 @@ def load() -> Context:
         raise Failure(str(error)) from None
     repo = open_repo(settings)
     if repo is None:
-        raise Failure("No chezmoi source directory. Run: chezmoi init")
+        raise Failure("No dotfiles repo yet. Run: dotkeep init --new, or dotkeep init <repo>")
     return Context(settings, repo)
 
 
@@ -70,13 +70,18 @@ def init(
         str | None,
         typer.Argument(
             help="Your dotfiles repo. On a new machine: clone and apply it first, then restore "
-            "and turn on the daemon."
+            "and turn on the daemon. With --new: the name of the repo to create, default dotfiles."
         ),
     ] = None,
+    new: Annotated[
+        bool, typer.Option("--new", help="Create a private repo on GitHub with gh, and use it.")
+    ] = False,
     yes: Annotated[bool, typer.Option("--yes", "-y", help="Restore without asking.")] = False,
 ) -> None:
     """Install the pre-commit hook and write the config. Run once per machine."""
-    if repo:
+    if new:
+        create(repo or "dotfiles")
+    elif repo:
         clone(repo)
     c = load()
     if not c.repo.git("remote", "get-url", "origin"):
@@ -103,7 +108,9 @@ def init(
         ui.note("exists, kept")
     if shutil.which("gitleaks") is None:
         ui.note("Install gitleaks: the hook blocks every commit without it.")
-    if repo:
+    if not c.repo.git("rev-parse", "--abbrev-ref", "@{u}"):
+        first_push(c.repo)
+    if repo and not new:
         set_up(load(), yes)
         return
 
@@ -120,6 +127,42 @@ def init(
             ]
         )
     )
+
+
+def create(name: str) -> None:
+    """A private repo on GitHub for your first machine, made with gh, and the source directory
+    that uses it. A run that stopped after this is picked up by dotkeep init."""
+    if missing := missing_tools():
+        raise Failure(f"dotkeep needs {', '.join(missing)}")
+    if shutil.which("gh") is None:
+        raise Failure("init --new needs the GitHub CLI. Install it: brew install gh")
+    if run("gh", "auth", "status").returncode != 0:
+        raise Failure("Sign in to GitHub first: gh auth login")
+    existing = open_repo(config.load())
+    if existing and existing.git("remote", "get-url", "origin"):
+        raise Failure(f"{tilde(existing.src)} already has a remote. Run: dotkeep init")
+    if existing is None:
+        ui.step("Creating the source directory")
+        if not passthrough("chezmoi", "init"):
+            raise Failure("chezmoi init failed. The output above says why.")
+    src = out("chezmoi", "source-path")
+    ui.step(f"Creating the private repo {name} on GitHub")
+    if not passthrough(
+        "gh", "repo", "create", name, "--private", "--source", src, "--remote", "origin"
+    ):
+        raise Failure("gh repo create failed. The output above says why.")
+
+
+def first_push(repo: Repo) -> None:
+    """Commits what init wrote and pushes it, so sync has a branch to pull from and push to."""
+    ui.step("First push")
+    if repo.status():
+        run("git", "add", "-A", cwd=repo.src)
+        if not passthrough("git", "commit", "-q", "-m", "chore: start dotkeep", cwd=repo.src):
+            raise Failure("The first commit failed. The output above says why.")
+    if not passthrough("git", "push", "-q", "-u", "origin", "HEAD", cwd=repo.src):
+        raise Failure("The first push failed. The output above says why.")
+    ui.show(1, repo.git("rev-parse", "--abbrev-ref", "@{u}"), "pushed")
 
 
 def clone(repo: str) -> None:
@@ -169,7 +212,7 @@ def set_up(c: Context, yes: bool) -> None:
     else:
         ui.note("No lists to restore from. Later: dotkeep restore --from HOST")
     daemon.turn_on(c.config)
-    ui.ok(f"Daemon on: sync and update at login and every {c.config.interval_hours}h")
+    ui.ok(f"Daemon on: sync at login and every {c.config.interval_hours}h")
 
 
 def suggest_plugins(settings: Config) -> None:
@@ -220,16 +263,9 @@ def sync(
     ] = False,
     background: Annotated[bool, typer.Option(hidden=True)] = False,
 ) -> None:
-    """Capture drift, commit, pull --rebase and push."""
+    """Capture drift, commit, pull --rebase, push, then apply other machines' changes."""
     c = load()
     flows.sync(c.config, c.repo, message, yes, background, dry_run)
-
-
-@app.command(rich_help_panel=DAILY)
-def update(background: Annotated[bool, typer.Option(hidden=True)] = False) -> None:
-    """Pull other machines' changes, apply them and run chezmoi scripts."""
-    c = load()
-    flows.update(c.config, c.repo, background)
 
 
 @app.command(rich_help_panel=DAILY)
@@ -254,7 +290,7 @@ def status() -> None:
             else "[yellow]off[/], turn on with: dotkeep daemon on",
         ),
     ]
-    for kind in ("sync", "update", "daemon"):
+    for kind in ("sync", "daemon"):
         last = escape(c.config.last(kind))
         if health.open_failure(c.config, kind):
             last = f"[red]{last}[/]"
@@ -271,14 +307,14 @@ def status() -> None:
     if drift:
         ui.console.print(
             "  [dim]M changed, A missing, R chezmoi script waiting. "
-            "Capture with dotkeep sync, or apply with dotkeep update.[/]"
+            "dotkeep sync captures and applies them.[/]"
         )
     else:
         ui.console.print("  [dim]none[/]")
 
     if c.config.log.exists():
         ui.step(f"Last background runs ({tilde(c.config.log)})")
-        keep = ("=== ", "failed", "Pushed", "Nothing changed", "waiting", "locked")
+        keep = ("=== ", "failed", "Pushed", "Nothing to push", "waiting", "locked")
         log = c.config.log.read_text().splitlines()
         for line in [line for line in log if any(k in line for k in keep)][-8:]:
             ui.console.print(f"  [dim]{escape(line)}[/]")
@@ -305,12 +341,12 @@ def fix() -> None:
 def daemon_command(
     action: Annotated[str, typer.Argument(help="on or off.", metavar="on|off")],
 ) -> None:
-    """Sync and update at login and on an interval, in the background."""
+    """Sync at login and on an interval, in the background."""
     c = load()
     if action == "on":
         daemon.turn_on(c.config)
         every = c.config.interval_hours
-        ui.ok(f"Daemon on: sync and update at login and every {every}h. Check: dotkeep status")
+        ui.ok(f"Daemon on: sync at login and every {every}h. Check: dotkeep status")
     elif action == "off":
         daemon.turn_off()
         ui.ok("Daemon off")
@@ -373,11 +409,19 @@ def plugin_add(names: Annotated[list[str], typer.Argument(help="Plugin names.")]
 
 @plugin_app.command("remove")
 def plugin_remove(names: Annotated[list[str], typer.Argument(help="Plugin names.")]) -> None:
-    """Stop running plugins during sync. Their lists stay in the repo."""
+    """Stop running plugins during sync, and delete their lists from this machine's folder.
+    Other machines keep theirs. dotkeep sync commits the deletion."""
     c = load()
     enabled = [n for n in c.config.plugins if n not in names]
     config.set_plugins(c.config, enabled)
     ui.ok(f"Sync runs: {', '.join(enabled) or 'no plugins'}")
+    found = plugins.available(c.config)
+    folder = c.repo.src / c.repo.lists
+    for name in names:
+        for pattern in found[name].list_files if name in found else ():
+            for path in sorted(folder.glob(pattern)):
+                path.unlink()
+                ui.show(1, f"{c.repo.lists}/{path.name}", "deleted")
 
 
 @plugin_app.command("show")
@@ -468,7 +512,7 @@ def edit(paths: Annotated[list[Path], typer.Argument()]) -> None:
 
 @app.command(rich_help_panel=FILES)
 def diff() -> None:
-    """What update would change in $HOME."""
+    """What sync would apply to $HOME."""
     chezmoi("diff")
 
 
@@ -572,16 +616,14 @@ def guide() -> None:
     p(
         ui.grid(
             [
-                ('dotkeep sync ["msg"] [-y]', "capture drift, commit, pull --rebase, push"),
+                ('dotkeep sync ["msg"] [-y]', "capture, commit, pull --rebase, push, apply"),
                 ("dotkeep sync --dry-run", "capture and show the changes, no commit"),
-                ("dotkeep update", "pull, apply, run chezmoi scripts"),
                 ("dotkeep status", "last runs, drift, ahead/behind, daemon"),
                 ("dotkeep fix", "repair what a failed run left, in one go"),
-                ("dotkeep daemon on|off", f"sync and update every {c.config.interval_hours}h"),
+                ("dotkeep daemon on|off", f"sync at login and every {c.config.interval_hours}h"),
             ]
         )
     )
-    p("  [dim]One machine: sync is enough. Run update on a new machine, or when status shows R.[/]")
     p()
     p("[bold]FILES AND SECRETS[/] [dim](thin wrappers around chezmoi and pass)[/]")
     p(

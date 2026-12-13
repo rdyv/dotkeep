@@ -1,4 +1,4 @@
-"""sync, update, restore and the daemon end to end, and the checks that make unattended commits
+"""sync, restore and the daemon end to end, and the checks that make unattended commits
 safe."""
 
 from __future__ import annotations
@@ -37,6 +37,30 @@ def test_sync_end_to_end(machine: Machine) -> None:
     assert status.returncode == 0
     assert "last sync" in status.stdout and "pushed" in status.stdout
     assert machine.dotkeep("help").returncode == 0
+
+
+def test_init_new_creates_the_repo_and_pushes(machine: Machine) -> None:
+    shutil.rmtree(machine.src)
+    remote = machine.home / "new.git"
+    stubs = machine.home / "bin"
+    stubs.mkdir()
+    (stubs / "gh").write_text(
+        "#!/bin/sh\n"
+        '[ "$1" = auth ] && exit 0\n'
+        f'echo "$3" > {machine.home}/created\n'
+        f'git init -q --bare {remote} && git -C "$6" remote add origin {remote}\n'
+    )
+    (stubs / "gh").chmod(0o755)
+    machine.env["PATH"] = f"{stubs}:{machine.env['PATH']}"
+
+    result = machine.dotkeep("init", "--new")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (machine.home / "created").read_text() == "dotfiles\n"
+    assert machine.git("log", "-1", "--format=%s", cwd=remote) == "chore: start dotkeep"
+    assert ".githooks/pre-commit" in machine.git("ls-tree", "-r", "--name-only", "HEAD", cwd=remote)
+    assert machine.git("rev-parse", "--abbrev-ref", "@{u}") == "origin/main"
+    again = machine.dotkeep("init", "--new")
+    assert again.returncode == 1 and "already has a remote" in again.stderr
 
 
 def test_default_message_uses_config(machine: Machine) -> None:
@@ -118,7 +142,8 @@ def test_dry_run_commits_nothing(machine: Machine) -> None:
     assert machine.remote_subject() == "chore: init"
 
 
-def test_update_applies_other_machines_changes(machine: Machine, tmp_path: Path) -> None:
+def test_sync_applies_other_machines_changes(machine: Machine, tmp_path: Path) -> None:
+    assert machine.dotkeep("init").returncode == 0
     other = tmp_path / "other"
     machine.git("clone", "-q", str(machine.remote), str(other), cwd=tmp_path)
     (other / "dot_hello").write_text("from the other machine\n")
@@ -126,10 +151,10 @@ def test_update_applies_other_machines_changes(machine: Machine, tmp_path: Path)
     machine.git("commit", "-q", "-m", "feat: hello", cwd=other)
     machine.git("push", "-q", cwd=other)
 
-    result = machine.dotkeep("update")
+    result = machine.dotkeep("sync", "--yes")
     assert result.returncode == 0, result.stdout + result.stderr
     assert (machine.home / ".hello").read_text() == "from the other machine\n"
-    assert "ok" in (machine.home / ".dotkeep/state/last-update").read_text()
+    assert "ok" in (machine.home / ".dotkeep/state/last-sync").read_text()
 
 
 def test_daemon_run_logs_and_records(machine: Machine) -> None:
@@ -138,7 +163,7 @@ def test_daemon_run_logs_and_records(machine: Machine) -> None:
     assert result.returncode == 0, result.stdout + result.stderr
     log = (machine.home / ".dotkeep/logs/daemon.log").read_text()
     assert log.startswith("=== ")
-    assert "Nothing changed" in log or "Pushed" in log
+    assert "Nothing to push" in log or "Pushed" in log
     assert "ok" in (machine.home / ".dotkeep/state/last-daemon").read_text()
     assert not (machine.home / ".dotkeep/state/lock").exists()
 
@@ -293,11 +318,11 @@ def test_background_pull_retries(machine: Machine, monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr(sync.time, "sleep", no_wait)
     repo = Repo(src=machine.src, host="box", os="darwin", lists=".dotkeep/hosts/box")
     config = Config(root=machine.home / ".dotkeep")
-    sync.pull(config, repo, "sync", retries=2)
+    sync.pull(config, repo, retries=2)
 
     results = iter([1, 1, 1])
     with pytest.raises(sync.Failure, match="fatal: offline"):
-        sync.pull(config, repo, "sync", retries=2)
+        sync.pull(config, repo, retries=2)
 
 
 def test_init_with_repo_sets_up_a_new_machine(machine: Machine, tmp_path: Path) -> None:
